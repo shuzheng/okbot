@@ -17,21 +17,23 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'okbot-client-settings-'));
   const defaults = loadClientSettings(tmp);
   assert.equal(defaults.theme, 'system');
   assert.equal(defaults.closeAction, 'ask');
-  assert.equal(defaults.translucent, true);
+  assert.equal(defaults.translucent, false);
   assert.equal(defaults.sidebarDockMagnify, true);
   assert.ok(fs.existsSync(path.join(tmp, 'client.json')));
 }
 
 {
-  // Missing translucent / sidebarDockMagnify keys → default on; explicit true/false preserved.
+  // Missing translucent → default off; missing sidebarDockMagnify stays on.
+  // Explicit true/false for either key is preserved.
   const miss = fs.mkdtempSync(path.join(os.tmpdir(), 'okbot-translucent-miss-'));
   fs.writeFileSync(
     path.join(miss, 'client.json'),
     `${JSON.stringify({ theme: 'dark', language: 'zh' }, null, 2)}\n`,
     'utf8',
   );
-  assert.equal(loadClientSettings(miss).translucent, true);
+  assert.equal(loadClientSettings(miss).translucent, false);
   assert.equal(loadClientSettings(miss).sidebarDockMagnify, true);
+  assert.equal(loadClientSettings(miss).developerMode, false);
   fs.rmSync(miss, { recursive: true, force: true });
 
   const on = fs.mkdtempSync(path.join(os.tmpdir(), 'okbot-translucent-on-'));

@@ -17,3 +17,5 @@ export * from './chat.js';
 export * from './tasks.js';
 export * from './resources.js';
 export * from './ipc.js';
+
+export * from './contextUsage.js';

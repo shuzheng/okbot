@@ -31,4 +31,14 @@ assert.equal(calls.length, 1);
 assert.equal(calls[0]!.url, 'https://okbot-ai.com/a');
 assert.equal(calls[0]!.title, '文档');
 
+calls.length = 0;
+indexOwnerLibraryUrlsFromText(
+  storage,
+  'bot_x',
+  '见 https://user:pass@okbot-ai.com/secret 与 [页](https://alice:secret@okbot-ai.com/secret)',
+);
+assert.equal(calls.length, 1);
+assert.equal(calls[0]!.url, 'https://okbot-ai.com/secret');
+assert.equal(calls[0]!.title, '页');
+
 console.log('libraryUrlIndex.test.ts: ok');

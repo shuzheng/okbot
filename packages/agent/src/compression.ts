@@ -318,6 +318,7 @@ export type SessionHistoryCompressResult = {
 export async function compressSessionHistory(input: {
   model: ResolvedModelConfig;
   previousSummary?: string | null;
+  handoffMode?: 'incremental' | 'merge';
   /** Newly dropped-out older turns only (not the whole older span). */
   deltaMessages: ChatMessage[];
   signal?: AbortSignal;
@@ -348,7 +349,12 @@ export async function compressSessionHistory(input: {
       baseURL: input.model.baseURL.replace(/\/$/, ''),
     });
     const system = buildCompressHandoffSystemPrompt(maxChars);
-    const user = buildCompressHandoffUserPrompt(previous, dialogue);
+    const modeInstruction = input.handoffMode === 'incremental'
+      ? '本次只写新掉出窗口的对话增量，已有交接块不在输入内，不得重写或推测已有交接。分批处理时只合并本次增量的前批结果。'
+      : input.handoffMode === 'merge'
+        ? '本次只合并输入选中的五条旧交接摘要，不含其他交接块或近聊。保留其可恢复细节，仍采用交接文档五个小标题。'
+        : '';
+    const user = [modeInstruction, buildCompressHandoffUserPrompt(previous, dialogue)].filter(Boolean).join('\n\n');
     const completion = await client.chat.completions.create(
       {
         model: input.model.model,
@@ -381,7 +387,7 @@ export async function compressSessionHistory(input: {
     if (slice.dialogue.trim()) {
       try {
         const merged = await mergeSummary(summary, slice.dialogue);
-        if (!merged.produced && slice.kind === 'partial') break;
+        if (!merged.produced) break;
         nextSummary = merged.summary;
       } catch (err) {
         if (consumedThroughId) return empty(committed, consumedThroughId);

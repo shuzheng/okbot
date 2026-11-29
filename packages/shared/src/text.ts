@@ -617,3 +617,18 @@ export function stripInternalImageStorageHints(content: string): string {
   return kept.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
+
+/**
+ * True when trimmed text has no letters/numbers and is short (emoji / symbols only).
+ * Used to drop duplicate emoji-only bubbles after a reaction-only send_message,
+ * and to keep the send_message tool receipt aligned with that host behavior.
+ */
+export function isEmojiOnlyText(text: string): boolean {
+  const t = (text || '').trim();
+  if (!t || t.length > 24) return false;
+  try {
+    return !/\p{L}|\p{N}/u.test(t);
+  } catch {
+    return !/[A-Za-z0-9\u3400-\u9FFF]/.test(t);
+  }
+}

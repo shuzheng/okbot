@@ -8,6 +8,10 @@ import {
   clearAssistantStatusPlaceholder,
   emitAssistantMessageBubble,
   emitAssistantStatusPlaceholder,
+  emitImmediateAssistantStatusPlaceholder,
+  immediateAssistantStatusText,
+  IMMEDIATE_ASSISTANT_STATUS_EN,
+  IMMEDIATE_ASSISTANT_STATUS_ZH,
   shouldClearAssistantStatusOnTurnEnd,
   type LiveAssistantState,
 } from './turnContext';
@@ -182,6 +186,102 @@ assert.equal(
   shouldClearAssistantStatusOnTurnEnd({ aborted: false, softSteerHandoff: false }),
   true,
 );
+
+
+// Host immediate placeholder: enabled 1:1 send uses generic copy
+{
+  upserts.length = 0;
+  emits.length = 0;
+  const live = makeLive('');
+  const result = emitImmediateAssistantStatusPlaceholder(live, hostFor(), {
+    setStatusEnabled: true,
+    quiet: false,
+    language: 'zh',
+  });
+  assert.equal(result, 'ok');
+  assert.equal(emits.length, 1);
+  assert.equal(emits[0]!.type, 'assistant_status');
+  assert.equal(emits[0]!.messageId, 'msg-live-1');
+  assert.equal(emits[0]!.status, IMMEDIATE_ASSISTANT_STATUS_ZH);
+  assert.equal(emits[0]!.status, '正在处理');
+  assert.equal(upserts.length, 0);
+  assert.equal(live.assistantMsg.content, '');
+}
+
+// English UI language uses the English generic copy
+{
+  emits.length = 0;
+  const live = makeLive('');
+  const result = emitImmediateAssistantStatusPlaceholder(live, hostFor(), {
+    setStatusEnabled: true,
+    quiet: false,
+    language: 'en',
+  });
+  assert.equal(result, 'ok');
+  assert.equal(emits[0]!.status, IMMEDIATE_ASSISTANT_STATUS_EN);
+  assert.equal(immediateAssistantStatusText('en'), 'Working on it');
+  assert.equal(immediateAssistantStatusText('system'), IMMEDIATE_ASSISTANT_STATUS_ZH);
+}
+
+// Later model set_status updates the same placeholder (same live id), not a second bubble
+{
+  upserts.length = 0;
+  emits.length = 0;
+  const live = makeLive('');
+  emitImmediateAssistantStatusPlaceholder(live, hostFor(), {
+    setStatusEnabled: true,
+    quiet: false,
+    language: 'zh',
+  });
+  const later = emitAssistantStatusPlaceholder(live, '正在查看记忆', hostFor());
+  assert.equal(later, 'ok');
+  assert.equal(emits.length, 2);
+  assert.equal(emits[0]!.messageId, 'msg-live-1');
+  assert.equal(emits[1]!.messageId, 'msg-live-1');
+  assert.equal(emits[0]!.status, '正在处理');
+  assert.equal(emits[1]!.status, '正在查看记忆');
+  assert.equal(upserts.length, 0);
+  assert.equal(live.assistantId, 'msg-live-1');
+}
+
+// Disabled tool: no host placeholder
+{
+  emits.length = 0;
+  const live = makeLive('');
+  const result = emitImmediateAssistantStatusPlaceholder(live, hostFor(), {
+    setStatusEnabled: false,
+    quiet: false,
+    language: 'zh',
+  });
+  assert.equal(result, 'skipped_disabled');
+  assert.equal(emits.length, 0);
+}
+
+// Quiet origins: do not newly flash a host placeholder
+{
+  emits.length = 0;
+  const live = makeLive('');
+  const result = emitImmediateAssistantStatusPlaceholder(live, hostFor(), {
+    setStatusEnabled: true,
+    quiet: true,
+    language: 'zh',
+  });
+  assert.equal(result, 'skipped_quiet');
+  assert.equal(emits.length, 0);
+}
+
+// Immediate still respects skipped_live_content
+{
+  emits.length = 0;
+  const live = makeLive('已经写了正文');
+  const result = emitImmediateAssistantStatusPlaceholder(live, hostFor(), {
+    setStatusEnabled: true,
+    quiet: false,
+    language: 'zh',
+  });
+  assert.equal(result, 'skipped_live_content');
+  assert.equal(emits.length, 0);
+}
 
 console.log('emitAssistantStatus.test.ts: ok');
 

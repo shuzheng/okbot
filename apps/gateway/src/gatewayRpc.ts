@@ -42,6 +42,7 @@ export const GATEWAY_RPC_OPS = [
   'listGlobalAgentsSkills',
   'searchMessages',
   'getPromptContext',
+  'getContextUsage',
   'getRecentErrorLog',
   'clearModelBindingsForProvider',
   'discoverModels',

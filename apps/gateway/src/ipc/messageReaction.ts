@@ -3,12 +3,15 @@
  * Persist via patchMessage; user set/change on assistant bubbles wakes a quiet turn.
  */
 import {
+  isEmojiOnlyText,
   normalizeMessageReaction,
   type ChatMessage,
   type MessageReaction,
   type MessageReactionFrom,
 } from '@okbot/shared';
 import type { IpcContext } from './context';
+
+export { isEmojiOnlyText };
 
 export type SetMessageReactionPayload = {
   botId?: string;
@@ -143,20 +146,6 @@ export async function setMessageReaction(
   }
 
   return { ok: true, message: patched, woke, cleared: clearing };
-}
-
-/**
- * True when trimmed text has no letters/numbers and is short (emoji / symbols only).
- * Used to drop duplicate emoji-only bubbles after a reaction-only send_message.
- */
-export function isEmojiOnlyText(text: string): boolean {
-  const t = (text || '').trim();
-  if (!t || t.length > 24) return false;
-  try {
-    return !/\p{L}|\p{N}/u.test(t);
-  } catch {
-    return !/[A-Za-z0-9\u3400-\u9FFF]/.test(t);
-  }
 }
 
 /**

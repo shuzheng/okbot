@@ -221,6 +221,8 @@ const api = {
     }),
   searchMessages: (query: string, opts?: { limit?: number }) =>
     ipcRenderer.invoke(IpcChannels.searchMessages, { query, limit: opts?.limit }),
+  getContextUsage: (ownerId: string): Promise<import('@okbot/shared').ContextUsageHistory> =>
+    ipcRenderer.invoke(IpcChannels.getContextUsage, ownerId),
   getPromptContext: (botId: string, messageId: string) =>
     ipcRenderer.invoke(IpcChannels.getPromptContext, { botId, messageId }) as Promise<{ text: string | null }>,
   chatStart: (botId: string, text: string, opts?: ChatStartOpts) =>

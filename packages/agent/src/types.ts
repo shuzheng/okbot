@@ -184,6 +184,7 @@ export interface RunAgentChatInput extends RunChatInput {
   emitAssistantMessage?: EmitAssistantMessage;
   /** 1:1 set_status: update the next-reply placeholder (not persisted). */
   setAssistantStatus?: SetAssistantStatus;
+  onContextRequest?: import('./contextUsageModel.js').ContextRequestObserver;
   onModelTurnStart?: () => void | string;
   onModelTurnEnd?: (info: { ok: boolean; error?: string; spanId?: string }) => void;
   onApprovalWaitStart?: (toolName: string) => void | string;
@@ -293,6 +294,7 @@ export interface ResumeAgentChatAfterHitlInput {
   }) => void;
   onClearLiveText?: () => void | Promise<void>;
   onCommitLiveAssistant?: () => void | Promise<void>;
+  onContextRequest?: import('./contextUsageModel.js').ContextRequestObserver;
   onModelTurnStart?: () => void | string;
   onModelTurnEnd?: (info: { ok: boolean; error?: string; spanId?: string }) => void;
   onApprovalWaitStart?: (toolName: string) => void | string;
@@ -347,6 +349,7 @@ export type HitlLoopHooks = {
   /** When set, duration budget pauses while waiting for tool approval (HITL). */
   toolRunBudget?: ToolRunBudget;
   /** Optional turn-span hooks (desktop RunTraceRecorder → message.trace waterfall). */
+  onContextRequest?: import('./contextUsageModel.js').ContextRequestObserver;
   onModelTurnStart?: () => void | string;
   onModelTurnEnd?: (info: { ok: boolean; error?: string; spanId?: string }) => void;
   onApprovalWaitStart?: (toolName: string) => void | string;

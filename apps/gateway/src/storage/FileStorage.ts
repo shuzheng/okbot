@@ -1,3 +1,6 @@
+import { readContextUsage, appendContextUsage, CONTEXT_USAGE_MAX_EVENTS } from './contextUsageStore';
+import type { ContextRequestSample } from '@okbot/shared';
+import { retrievedHandoffIds } from './handoffBlocks';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -613,12 +616,40 @@ export class FileStorage {
     this.memoryStore.deleteMemory(scope, botId, memoryId);
   }
 
+  private contextUsagePath(ownerId: string): string {
+    if (!this.listBots().some((b) => b.id === ownerId) && !this.listSquads().some((s) => s.id === ownerId)) {
+      throw new Error('owner_not_found');
+    }
+    this.life.assertOwnerAlive(ownerId);
+    return path.join(this.botDir(ownerId), 'context-usage.json');
+  }
+
+  readContextUsage(ownerId: string) {
+    const requests = readContextUsage(this.contextUsagePath(ownerId));
+    const compressions = this.readSessionSummary(ownerId)?.contextCompressionEvents ?? [];
+    const events = [...requests.events, ...compressions]
+      .sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || (a.order ?? 0) - (b.order ?? 0));
+    return { events: events.slice(-CONTEXT_USAGE_MAX_EVENTS), truncated: requests.truncated || compressions.length >= CONTEXT_USAGE_MAX_EVENTS || events.length > CONTEXT_USAGE_MAX_EVENTS };
+  }
+
+  recordContextUsage(ownerId: string, sample: ContextRequestSample): void {
+    appendContextUsage(this.contextUsagePath(ownerId), sample);
+  }
+
   readSessionSummary(botId: string): SessionSummary | null {
     return this.memoryStore.readSessionSummary(botId);
   }
 
-  writeSessionSummary(botId: string, entry: SessionSummary): void {
-    this.memoryStore.writeSessionSummary(botId, entry);
+  writeSessionSummary(botId: string, entry: SessionSummary, expected?: SessionSummary | null): void {
+    this.memoryStore.writeSessionSummary(botId, entry, expected);
+  }
+
+  /** Called only after search_history has successfully formatted its returned original text. */
+  recordSummaryRetrieval(ownerId: string, messageIds: string[]): void {
+    const state = this.readSessionSummary(ownerId);
+    if (!state || !messageIds.length) return;
+    const ids = retrievedHandoffIds(state, this.getMessages(ownerId).map((m) => m.id), messageIds);
+    this.memoryStore.recordSummaryRetrieval(ownerId, ids);
   }
 
   readLastEffectiveModel(botId: string): string | null {

@@ -1,0 +1,27 @@
+{
+  "version": "0.15.1",
+  "releasedAt": "2026-11-29T00:00:00Z",
+  "forceUpdate": false,
+  "notes": {
+    "en": {
+      "title": "What's new in 0.15.1",
+      "highlights": [
+        "Incremental handoff-block context compression, plus a Developer mode timeline",
+        "A Working on it status placeholder appears as soon as you send",
+        "Trigger ratio defaults to 30% (range 10%–90%); Translucent defaults to off",
+        "Fixes for Usage stats and Trace on reply bubbles, emoji-only send_message, and library link credentials"
+      ],
+      "bodyMarkdown": "## Added\n\n- **Context compression timeline**: in **Developer mode**, the assistant bubble more menu lists **Context compression** under **Usage stats** and **Trace**. The modal shows a session context timeline, including before/after compression and the model context limit.\n- **Immediate status placeholder**: a **Working on it** status placeholder appears as soon as you send, without waiting for the model to call `set_status`.\n\n## Changed\n\n- **Context compression**: after a **Trigger ratio (%)** or **Topic change** trigger, only the already-used span is folded into an append-only, recoverable handoff block. When 10 blocks accumulate, the 5 least-retrieved blocks are merged into 1, then the new block is appended. Original messages stay in the session log and can be retrieved with Search chat history.\n- **Handoff writing**: handoff blocks record what is in progress and why, plus what is still unfinished. Already-persisted notes, memories, commits, and files are referenced by path, ID, or URL instead of being copied. Unverified claims are marked as pending, not as facts. Secrets such as API keys, passwords, and tokens are not written into the handoff.\n- **Trigger ratio (%)**: the adjustable range is now 10%–90%, and the default is 30%. A saved value that is still in range is preserved.\n- **Translucent**: now defaults to off when that preference is missing (new installs, or configs that never wrote the key). An explicit saved on or off value is preserved.\n\n## Fixed\n\n- **Usage stats** and **Trace** on assistant reply bubbles now receive end-of-turn data when the visible reply came from `send_message`.\n- Emoji-only `send_message` content is no longer treated as a formal reply, so leftover closings such as \"Sent.\" do not appear as bubbles.\n- Username and password userinfo is stripped when normalizing library links, so credentialed URLs are not stored in the library.\n"
+    },
+    "zh": {
+      "title": "0.15.1 更新内容",
+      "highlights": [
+        "增量交接文档压缩，开发者模式下可查看上下文压缩时间线",
+        "发送后立即显示「正在处理」状态占位",
+        "触发比例默认 30%（范围 10%–90%）；「半透明」默认关闭",
+        "修复回复气泡的消耗统计与链路追踪，以及纯表情回复和资料库链接凭据"
+      ],
+      "bodyMarkdown": "## 新增\n\n- **上下文压缩时间线**：在**开发者模式**下，助手回复气泡的更多菜单在「消耗统计」「链路追踪」之下提供「上下文压缩」。弹框显示会话上下文用量时间线，含压缩前后和模型上下文上限。\n- **立即状态占位**：发送后立即显示「正在处理」状态占位，不必等待模型先调用 `set_status`。\n\n## 变更\n\n- **上下文压缩**：按「触发比例 (%)」或换题触发后，只把已用完的那段折成可追加、可取回的交接文档块。摘要块达到 10 条时，把取回次数最少的 5 条合成 1 条，再追加新的一块。原文仍留在会话记录中，可通过「搜索聊天记录」取回。\n- **交接文档写法**：交接块会写正在做什么和为什么，以及未完成事项。已落盘的笔记、记忆、提交和文件只写路径、ID 或 URL，不抄正文。未核实的结论写成待确认，不要写成定论。不写入 API key、密码、令牌等敏感信息。\n- **触发比例 (%)**：可调范围改为 10%–90%，默认 30%。已经保存且仍在新范围内的值会保留。\n- **半透明**：在缺少配置项时默认关闭（新安装，或从未写入过该项的配置）。若已显式保存为开启或关闭，则保持原值。\n\n## 修复\n\n- 当可见回复来自 `send_message` 时，助手回复气泡上的「消耗统计」和「链路追踪」现在能拿到本轮结束时的数据。\n- 纯表情的 `send_message` 不再被当成正式回复，避免冒出「已发送。」这类收尾气泡。\n- 规范化资料库链接时会去掉 URL 中的用户名和密码，避免把带凭据的链接写入资料库。\n"
+    }
+  }
+}

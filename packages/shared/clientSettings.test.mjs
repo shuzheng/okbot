@@ -53,7 +53,7 @@ assert.ok(CLIENT_SETTINGS_KEYS.includes('settingsGatewayGroupExpanded'));
   assert.equal(n.closeAction, 'ask');
   assert.equal(n.language, 'system');
   assert.equal(n.hardwareAcceleration, true);
-  assert.equal(n.translucent, true);
+  assert.equal(n.translucent, false);
   assert.equal(n.sidebarDockMagnify, true);
   assert.equal(n.developerMode, false);
   assert.equal(n.settingsNavTab, 'general');
@@ -68,13 +68,21 @@ assert.ok(CLIENT_SETTINGS_KEYS.includes('settingsGatewayGroupExpanded'));
 }
 
 {
-  // Explicit false is preserved; missing keys use the new on defaults.
+  // Explicit false is preserved; missing translucent defaults off,
+  // missing sidebarDockMagnify stays on. developerMode stays off.
   const off = normalizeClientSettings({ translucent: false, sidebarDockMagnify: false });
   assert.equal(off.translucent, false);
   assert.equal(off.sidebarDockMagnify, false);
   const empty = normalizeClientSettings({});
-  assert.equal(empty.translucent, true);
+  assert.equal(empty.translucent, false);
   assert.equal(empty.sidebarDockMagnify, true);
+  assert.equal(empty.developerMode, false);
+  assert.equal(DEFAULT_CLIENT_SETTINGS.translucent, false);
+  assert.equal(DEFAULT_CLIENT_SETTINGS.sidebarDockMagnify, true);
+  assert.equal(DEFAULT_CLIENT_SETTINGS.developerMode, false);
+  assert.equal(DEFAULT_SETTINGS.translucent, false);
+  assert.equal(DEFAULT_SETTINGS.sidebarDockMagnify, true);
+  assert.equal(DEFAULT_SETTINGS.developerMode, false);
 }
 
 {

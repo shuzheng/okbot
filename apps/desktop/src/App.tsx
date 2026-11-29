@@ -1,3 +1,4 @@
+import { ContextCompressionModal } from './features/chat/ContextCompressionModal';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { ThinkingOrb, type OrbState } from 'thinking-orbs';
@@ -194,6 +195,7 @@ export function App() {
   const [aboutOpen, setAboutOpen] = useState(false);
   /** process.platform from main — used to gate Windows frameless chrome only. */
   const [platform, setPlatform] = useState<string | null>(null);
+  const [contextCompressionOwner, setContextCompressionOwner] = useState<string | null>(null);
   const [turnTraceView, setTurnTraceView] = useState<null | {
     messageId: string;
     trace?: MessageTrace;
@@ -1197,7 +1199,7 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.dataset.translucent =
-      settings?.translucent !== false ? 'true' : 'false';
+      settings?.translucent === true ? 'true' : 'false';
   }, [settings?.translucent]);
 
   // `system` theme: keep concrete data-theme in sync with OS (matchMedia + main nativeTheme).
@@ -1219,7 +1221,7 @@ export function App() {
       // Keep client chrome (theme/translucent) in sync even while Settings is open.
       applyTheme(next.theme);
       document.documentElement.dataset.translucent =
-        next.translucent !== false ? 'true' : 'false';
+        next.translucent === true ? 'true' : 'false';
       // Skip replacing full App settings while the modal holds unsaved drafts,
       // but still patch tray-writable client chrome so Settings drafts cannot
       // autosave a stale theme over a menu-bar theme change.
@@ -3971,6 +3973,7 @@ async function handleSend(retry?: {
               onQuoteMessage={onQuoteMessage}
               onCopyMessage={onCopyMessage}
               usageModelRef={usageModelRef}
+              onViewContextCompression={() => { if (chatOwnerId) setContextCompressionOwner(chatOwnerId); }}
               onViewTurnTrace={onViewTurnTrace}
               onJumpToQuotedMessage={onJumpToQuotedMessage}
               onJumpToBottom={onJumpToBottom}
@@ -4815,6 +4818,7 @@ async function handleSend(retry?: {
         />
       ) : null}
 
+      {contextCompressionOwner ? <ContextCompressionModal key={contextCompressionOwner} ownerId={contextCompressionOwner} lang={lang} onClose={() => setContextCompressionOwner(null)} /> : null}
       {turnTraceView ? (
         <TurnTraceModal
           lang={lang}

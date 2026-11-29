@@ -367,7 +367,7 @@ export function createOwnerResourceRecord(input: {
 
 /**
  * Canonical URL for library dedupe: http(s) only, lowercase host, no hash,
- * no trailing slash on non-root path. Returns null when not a usable URL.
+ * no userinfo, no trailing slash on non-root path. Returns null when not a usable URL.
  */
 export function normalizeResourceUrl(raw: string): string | null {
   const s = (raw || '').trim();
@@ -377,6 +377,8 @@ export function normalizeResourceUrl(raw: string): string | null {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
     if (!u.hostname) return null;
     u.hash = '';
+    u.username = '';
+    u.password = '';
     u.hostname = u.hostname.toLowerCase();
     if (u.pathname.length > 1 && u.pathname.endsWith('/')) {
       u.pathname = u.pathname.replace(/\/+$/, '') || '/';

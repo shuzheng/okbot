@@ -383,6 +383,7 @@ export function createEntityOps(ctx: IpcContext) {
     listGlobalAgentsSkills: () => s.listGlobalAgentsSkills(),
     searchMessages: (a: Obj) =>
       s.searchMessages(str(a.query), { limit: typeof a.limit === 'number' ? a.limit : undefined }),
+    getContextUsage: (a: Obj) => ctx.storage.readContextUsage(String(a.ownerId ?? '')),
     getPromptContext: (a: Obj) =>
       buildPromptContext(ctx, { botId: str(a.botId), messageId: str(a.messageId) }),
     getRecentErrorLog: (a: Obj) => {

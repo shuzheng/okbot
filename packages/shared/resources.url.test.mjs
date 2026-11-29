@@ -21,6 +21,17 @@ assert.equal(normalizeResourceUrl('https://example.com/a/'), 'https://example.co
 assert.equal(normalizeResourceUrl('ftp://example.com'), null);
 assert.equal(normalizeResourceUrl('not a url'), null);
 
+assert.equal(
+  normalizeResourceUrl('https://user:pass@Example.com/Path/?q=1#frag'),
+  'https://example.com/Path?q=1',
+);
+assert.equal(normalizeResourceUrl('https://user@example.com/a/'), 'https://example.com/a');
+assert.equal(
+  normalizeResourceUrl('http://alice:secret@okbot-ai.com/private'),
+  'http://okbot-ai.com/private',
+);
+
+
 {
   const listed = listHttpUrlsFromText(
     [
@@ -39,5 +50,17 @@ assert.equal(normalizeResourceUrl('not a url'), null);
   const listed = listHttpUrlsFromText('https://ex.com/a). next');
   assert.equal(listed[0].href, 'https://ex.com/a');
 }
+
+{
+  const listed = listHttpUrlsFromText(
+    '凭证链接 https://user:pass@okbot-ai.com/private 与 [文档](https://alice:secret@okbot-ai.com/docs)',
+  );
+  assert.equal(listed.length, 2);
+  assert.equal(listed[0].href, 'https://okbot-ai.com/docs');
+  assert.equal(listed[0].title, '文档');
+  assert.equal(listed[1].href, 'https://okbot-ai.com/private');
+  assert.ok(listed.every((item) => !item.href.includes('@')), 'extracted hrefs must not keep userinfo');
+}
+
 
 console.log('resources.url.test.mjs: ok');

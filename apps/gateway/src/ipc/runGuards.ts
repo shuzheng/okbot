@@ -1,3 +1,4 @@
+import type { ContextRequestSample } from '@okbot/shared';
 import {
   createId,
   isAbortLikeError,
@@ -53,8 +54,9 @@ export function createRunGuards(input: {
 
 
 /** Span hooks for runAgentChat / runSquadChat (feeds message.trace waterfall). */
-export function attachTraceHooks(guards: RunGuards) {
+export function attachTraceHooks(guards: RunGuards, onContextRequest?: (sample: ContextRequestSample) => void) {
   return {
+    onContextRequest,
     onModelTurnStart: () => guards.trace.beginModel(),
     onModelTurnEnd: (info: { ok: boolean; error?: string; spanId?: string }) => {
       guards.trace.endModel({

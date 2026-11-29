@@ -92,7 +92,7 @@ export const DEFAULT_PROVIDER_NAME = '默认';
  * Missing / invalid fields fall back to the CONTEXT_* constants below — no migration shims.
  */
 export interface ContextCompressionSettings {
-  /** Trigger when estimated tokens ≥ contextWindow × ratio. Range ~0.5–0.95. */
+  /** Trigger when estimated tokens ≥ contextWindow × ratio. Range 0.1–0.9. */
   ratio: number;
   /** Max recent buffer messages (upper bound). */
   keepRecentMax: number;
@@ -114,11 +114,21 @@ export interface ContextCompressionSettings {
 }
 
 /**
- * Persisted rolling Summary+Buffer state for a bot session.
- * `summary` is structured prose (目标/约定/路径/未完成/其他); only spans older than the recent buffer.
+ * Immutable handoff block; retrieval metadata is stored at session level.
  */
+export interface SessionSummaryBlock {
+  id: string;
+  createdAt: string;
+  summary: string;
+  /** Original transcript intervals, exclusive after / inclusive through. */
+  sourceRanges: Array<{ afterMessageId: string | null; throughMessageId: string }>;
+  /** IDs of all replaced blocks, including transitive ancestors. */
+  lineage: string[];
+}
+
+/** Persisted handoff blocks + recent-buffer coverage for a bot or squad session. */
 export interface SessionSummary {
-  /** Structured session summary, capped by CONTEXT_SUMMARY_MAX_CHARS. */
+  /** Model-facing active-block projection; the character budget applies per block. */
   summary: string;
   /** Last message id included in the summarized (older) span. */
   coveredThroughId: string;
@@ -130,6 +140,12 @@ export interface SessionSummary {
    * Summary+Buffer compress. Optional — missing means "not yet recorded".
    */
   lastEffectiveModel?: string;
+  /** Compression chart markers committed atomically with coverage, never injected. */
+  contextCompressionEvents?: import('./contextUsage.js').ContextUsageEvent[];
+  blocks?: SessionSummaryBlock[];
+  archivedBlocks?: SessionSummaryBlock[];
+  /** Session metadata only; never rendered in the model-facing handoff. */
+  retrievalCounts?: Record<string, number>;
 }
 
 /**
@@ -143,7 +159,9 @@ export function effectiveModelKey(model: Pick<ResolvedModelConfig, 'baseURL' | '
 }
 
 /** Context compression knobs (Summary + Buffer, SlimContext-style) — defaults when settings omit fields. */
-export const CONTEXT_COMPRESS_RATIO = 0.6;
+export const CONTEXT_COMPRESS_RATIO = 0.3;
+export const CONTEXT_COMPRESS_RATIO_MIN = 0.1;
+export const CONTEXT_COMPRESS_RATIO_MAX = 0.9;
 export const CONTEXT_KEEP_RECENT_MESSAGES = 12;
 /** Floor for the recent buffer when fitting a smaller model window. */
 export const CONTEXT_KEEP_RECENT_MIN = 8;
@@ -522,7 +540,7 @@ export function resolveModelRef(
 
 /**
  * Clamp / fill contextCompression from disk or UI.
- * - ratio: 0.5–0.95 (UI percent ÷ 100)
+ * - ratio: 0.1–0.9 (UI percent ÷ 100)
  * - keepRecentMin/Max: integers with 1 ≤ min ≤ max (max capped at 500)
  * - summaryMaxChars: 100–8000
  * - estimateSafetyFactor: 1.0–3.0 (missing → CONTEXT_ESTIMATE_SAFETY_FACTOR)
@@ -545,7 +563,7 @@ export function normalizeContextCompression(raw: unknown): ContextCompressionSet
   let ratio = numField(src.ratio, CONTEXT_COMPRESS_RATIO);
   // Defensive: if a percent slipped in (e.g. 80), map to 0–1.
   if (ratio > 1 && ratio <= 100) ratio = ratio / 100;
-  ratio = Math.min(0.95, Math.max(0.5, ratio));
+  ratio = Math.min(CONTEXT_COMPRESS_RATIO_MAX, Math.max(CONTEXT_COMPRESS_RATIO_MIN, ratio));
 
   let keepRecentMin = numField(src.keepRecentMin, CONTEXT_KEEP_RECENT_MIN);
   let keepRecentMax = numField(src.keepRecentMax, CONTEXT_KEEP_RECENT_MESSAGES);

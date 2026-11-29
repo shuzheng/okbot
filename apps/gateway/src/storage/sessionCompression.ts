@@ -1,3 +1,6 @@
+import { createContextUsageEvent, CONTEXT_USAGE_MAX_EVENTS } from './contextUsageStore';
+import { randomUUID } from 'node:crypto';
+import { renderHandoffBlocks, safeHandoffPrefix, selectHandoffMerge, withHandoffBlocks } from './handoffBlocks';
 import {
   messagesAfterCoverage,
   normalizeContextCompression,
@@ -6,6 +9,7 @@ import {
   type ContextCompressionSettings,
   type ResolvedModelConfig,
   type SessionSummary,
+  type SessionSummaryBlock,
 } from '@okbot/shared';
 import {
   compressSessionHistory,
@@ -20,7 +24,7 @@ import {
 
 export type SessionSummaryStore = {
   readSessionSummary(ownerId: string): SessionSummary | null;
-  writeSessionSummary(ownerId: string, entry: SessionSummary): void;
+  writeSessionSummary(ownerId: string, entry: SessionSummary, expected?: SessionSummary | null): void;
 };
 
 export type SessionCompressForceMode = 'compress' | 'newTopic';
@@ -28,6 +32,7 @@ export type SessionCompressForceMode = 'compress' | 'newTopic';
 type CompressImpl = (input: {
   model: ResolvedModelConfig;
   previousSummary?: string | null;
+  handoffMode?: 'incremental' | 'merge';
   deltaMessages: ChatMessage[];
   signal?: AbortSignal;
   summaryMaxChars?: number;
@@ -125,7 +130,7 @@ function rowsFromPrior(prior: ChatMessage[]): BudgetSessionRow[] {
  * remaining tail are dropped next. `enforceBudget` then fails the turn instead
  * of sending an over-long request.
  */
-export async function ensureSessionCompressed(input: {
+async function ensureSessionCompressedImpl(input: {
   storage: SessionSummaryStore;
   ownerId: string;
   model: ResolvedModelConfig;
@@ -168,8 +173,11 @@ export async function ensureSessionCompressed(input: {
   const allRows = input.sessionRows?.length ? input.sessionRows : rowsFromPrior(input.prior);
 
   let summaryState = input.storage.readSessionSummary(input.ownerId);
+  if (summaryState) summaryState = withHandoffBlocks(summaryState);
   let sessionSummary = summaryState?.summary?.trim() || '';
   let didCompress = false;
+  const expected = summaryState;
+  let stagedIncrement: SessionSummaryBlock | undefined;
 
   const budgetRows = () =>
     rowsForPriorBudget(allRows, input.prior, summaryState?.coveredThroughId);
@@ -181,14 +189,16 @@ export async function ensureSessionCompressed(input: {
   // Model-facing tail only (matches createSessionStore afterMessageId filter).
   const liveBuffer = messagesAfterCoverage(input.prior, summaryState?.coveredThroughId);
   let estimated = packedEstimate();
+  const tokensBeforeCompression = effectiveEstimate(estimated);
 
   const autoTrigger =
-    !input.force && effectiveEstimate(estimated) >= threshold && liveBuffer.length > 0;
+    !input.force && effectiveEstimate(estimated) >= threshold &&
+    (liveBuffer.length > 0 || (summaryState?.blocks?.length ?? 0) >= 10);
   const forceTrigger =
     input.force === 'newTopic'
-      ? input.prior.length >= 1
+      ? liveBuffer.length >= 1 || (summaryState?.blocks?.length ?? 0) >= 10
       : input.force === 'compress'
-        ? liveBuffer.length > cc.keepRecentMin
+        ? liveBuffer.length > cc.keepRecentMin || (summaryState?.blocks?.length ?? 0) >= 10
         : false;
 
   /** Deltas folded this pass (for memory extraction at compress time). */
@@ -199,9 +209,9 @@ export async function ensureSessionCompressed(input: {
     /** Messages we may fold into the summary this pass. */
     let workset: ChatMessage[];
     if (input.force === 'newTopic') {
-      // Slim model buffer: roll *all* prior into the summary (keep=0).
+      // New topic folds all *uncovered* prior; existing handoff blocks are never re-read.
       keep = 0;
-      workset = input.prior.slice();
+      workset = liveBuffer.slice();
     } else {
       // Auto / manual compress: only the yet-uncovered live buffer.
       workset = liveBuffer.slice();
@@ -210,65 +220,93 @@ export async function ensureSessionCompressed(input: {
       if (keep >= workset.length) keep = Math.max(0, workset.length - 1);
     }
 
-    const advanceCovered = (readId: string | null, summary: string) => {
-      if (!readId || !summary) return;
-      const prevId = summaryState?.coveredThroughId;
-      const prevIdx = prevId ? input.prior.findIndex((m) => m.id === prevId) : -1;
-      const tipIdx = input.prior.findIndex((m) => m.id === readId);
-      if (tipIdx < 0) return;
-      // Monotonic in `prior` order: never move coveredThroughId earlier,
-      // and never past the last item the summarizer actually read.
-      const nextCoveredId = prevIdx >= 0 && prevIdx > tipIdx ? prevId! : readId;
-      summaryState = {
-        summary,
-        coveredThroughId: nextCoveredId,
-        updatedAt: new Date().toISOString(),
+    // Stage the optional merge and entire increment together. An abort, model failure,
+    // or rejected compare-and-swap leaves the last durable snapshot untouched.
+    let pendingMerge = true;
+    const mergeOldBlocks = async () => {
+      if (!pendingMerge) return false;
+      pendingMerge = false;
+      if (!summaryState) return false;
+      const selected = selectHandoffMerge(summaryState);
+      if (!selected.length) return false;
+      const mergeMessages: ChatMessage[] = selected.map((b) => ({
+        id: b.id, role: 'user', content: b.summary, createdAt: b.createdAt,
+      }));
+      const merged = await compressFn({
+        model: input.model, handoffMode: 'merge', deltaMessages: mergeMessages,
+        signal: input.signal, summaryMaxChars: cc.summaryMaxChars,
+      });
+      if (!merged.summary.trim() || merged.consumedThroughId !== selected.at(-1)!.id) {
+        throw new Error('session_merge_incomplete');
+      }
+      const ids = new Set(selected.map((b) => b.id));
+      const block: SessionSummaryBlock = {
+        id: randomUUID(), createdAt: new Date().toISOString(), summary: merged.summary,
+        sourceRanges: selected.flatMap((b) => b.sourceRanges),
+        lineage: [...new Set(selected.flatMap((b) => [b.id, ...b.lineage]))],
       };
-      input.storage.writeSessionSummary(input.ownerId, summaryState);
+      const blocks = summaryState.blocks!.filter((b) => !ids.has(b.id));
+      blocks.unshift(block);
+      summaryState = {
+        ...summaryState, blocks, summary: renderHandoffBlocks(blocks),
+        archivedBlocks: [...(summaryState.archivedBlocks ?? []), ...selected],
+        retrievalCounts: { ...summaryState.retrievalCounts, [block.id]: 0 },
+        updatedAt: block.createdAt,
+      };
+      return true;
     };
 
     for (;;) {
-      const older = keep === 0 ? workset.slice() : workset.slice(0, -keep);
-      const tipId = older[older.length - 1]?.id || '';
+      const older = safeHandoffPrefix(keep === 0 ? workset.slice() : workset.slice(0, -keep), allRows);
 
-      if (!older.length) {
-        sessionSummary = summaryState?.summary?.trim() || '';
-      } else if (tipId && summaryState?.coveredThroughId === tipId && summaryState.summary.trim()) {
-        sessionSummary = summaryState.summary.trim();
-      } else {
-        const delta = uncoveredOlderMessages(older, summaryState?.coveredThroughId);
-        try {
-          if (!delta.length && summaryState?.summary?.trim()) {
-            sessionSummary = summaryState.summary.trim();
-          } else {
-            const deltaMessages = delta.length ? delta : older;
-            const compressed = await compressFn({
-              model: input.model,
-              previousSummary: summaryState?.summary,
-              deltaMessages,
-              signal: input.signal,
-              summaryMaxChars: cc.summaryMaxChars,
-              sessionRows: input.sessionRows,
-            });
-            sessionSummary = compressed.summary;
-            if (compressed.consumedThroughId) {
-              didCompress = true;
-              // Only messages the summarizer actually consumed — a partial
-              // prefix must not be handed to compress-time memory extract
-              // (those rows remain uncovered for the next pass).
-              const tip = compressed.consumedThroughId;
-              const tipIdx = deltaMessages.findIndex((m) => m.id === tip);
-              foldedDeltas.push(
-                ...(tipIdx >= 0 ? deltaMessages.slice(0, tipIdx + 1) : deltaMessages),
-              );
-            }
-            advanceCovered(compressed.consumedThroughId, sessionSummary);
+      try {
+        const merged = await mergeOldBlocks();
+        const deltaMessages = uncoveredOlderMessages(older, summaryState?.coveredThroughId);
+        if (deltaMessages.length) {
+          const compressed = await compressFn({
+            model: input.model,
+            // Never feed the existing handoff back into the incremental summarizer.
+            handoffMode: 'incremental',
+            previousSummary: stagedIncrement?.summary,
+            deltaMessages, signal: input.signal, summaryMaxChars: cc.summaryMaxChars,
+            sessionRows: input.sessionRows,
+          });
+          const tipIdx = deltaMessages.findIndex((m) => m.id === compressed.consumedThroughId);
+          if (tipIdx < 0 || !compressed.summary.trim()) throw new Error('session_increment_incomplete');
+          if (safeHandoffPrefix(deltaMessages.slice(0, tipIdx + 1), allRows).length !== tipIdx + 1) {
+            throw new Error('session_increment_unsafe_tool_boundary');
           }
-        } catch (err) {
-          console.error('[okbot] session compress failed', err);
-          sessionSummary = summaryState?.summary?.trim() || '';
-          if (input.force) throw err;
+          const tip = deltaMessages[tipIdx].id;
+          const block: SessionSummaryBlock = {
+            id: stagedIncrement?.id ?? randomUUID(),
+            createdAt: stagedIncrement?.createdAt ?? new Date().toISOString(), summary: compressed.summary,
+            sourceRanges: [{ afterMessageId: expected?.coveredThroughId ?? null, throughMessageId: tip }],
+            lineage: [],
+          };
+          const blocks = [...(summaryState?.blocks ?? []).filter((b) => b.id !== stagedIncrement?.id), block];
+          stagedIncrement = block;
+          summaryState = {
+            ...summaryState, blocks, summary: renderHandoffBlocks(blocks), coveredThroughId: tip,
+            updatedAt: block.createdAt,
+            retrievalCounts: { ...summaryState?.retrievalCounts, [block.id]: 0 },
+          };
+          didCompress = true;
+          sessionSummary = summaryState.summary;
+          foldedDeltas.push(...deltaMessages.slice(0, tipIdx + 1));
+        } else if (merged) {
+          didCompress = true;
+          sessionSummary = summaryState!.summary;
         }
+      } catch (err) {
+        console.error('[okbot] session compress failed', err);
+        summaryState = input.storage.readSessionSummary(input.ownerId);
+        if (summaryState) summaryState = withHandoffBlocks(summaryState);
+        didCompress = false;
+        foldedDeltas.length = 0;
+        sessionSummary = summaryState?.summary?.trim() || '';
+        // Do not append around a failed merge or retry a failed model call in this pass.
+        if (input.force) throw err;
+        break;
       }
 
       // Forced manual pass: one shot (no ratio-driven keep shrinking).
@@ -303,7 +341,26 @@ export async function ensureSessionCompressed(input: {
     if (effectiveEstimate(estimated) >= threshold) throw new ContextWindowExceededError();
   }
 
-  if (didCompress && input.onHistoryFolded && sessionSummary.trim()) {
+  if (didCompress && summaryState) {
+    if (input.signal?.aborted) throw new Error('session_compress_aborted');
+    const compressionEvent = createContextUsageEvent({
+      kind: 'compression', at: new Date().toISOString(), model: input.model.model,
+      limit: input.model.contextWindow, source: 'estimate', before: tokensBeforeCompression,
+      after: effectiveEstimate(estimatePackedSessionTokens(
+        input.staticText, sessionSummary, budgetRows().filter((row) => !omitRecordIds.includes(row.id)),
+      )),
+      reason: input.force === 'newTopic' ? 'newTopic' : input.force ? 'forced' : 'ratio',
+    });
+    summaryState = {
+      ...summaryState,
+      contextCompressionEvents: [...(summaryState.contextCompressionEvents ?? []), compressionEvent].slice(-CONTEXT_USAGE_MAX_EVENTS),
+    };
+    input.storage.writeSessionSummary(input.ownerId, summaryState, expected);
+    summaryState = input.storage.readSessionSummary(input.ownerId) ?? summaryState;
+    sessionSummary = summaryState.summary;
+  }
+
+  if (foldedDeltas.length && didCompress && input.onHistoryFolded && sessionSummary.trim()) {
     try {
       await input.onHistoryFolded({
         deltaMessages: foldedDeltas,
@@ -315,4 +372,16 @@ export async function ensureSessionCompressed(input: {
   }
 
   return { sessionSummary, summaryState, didCompress, omitRecordIds };
+}
+
+/** Serialize compressions only; synchronous retrieval RMWs remain live during LLM calls. */
+const compressionQueues = new WeakMap<SessionSummaryStore, Map<string, Promise<unknown>>>();
+export async function ensureSessionCompressed(input: Parameters<typeof ensureSessionCompressedImpl>[0]) {
+  let owners = compressionQueues.get(input.storage);
+  if (!owners) { owners = new Map(); compressionQueues.set(input.storage, owners); }
+  const previous = owners.get(input.ownerId) ?? Promise.resolve();
+  const operation = previous.catch(() => {}).then(() => ensureSessionCompressedImpl(input));
+  owners.set(input.ownerId, operation);
+  try { return await operation; }
+  finally { if (owners.get(input.ownerId) === operation) owners.delete(input.ownerId); }
 }

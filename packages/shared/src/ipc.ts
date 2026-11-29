@@ -62,6 +62,7 @@ export const IpcChannels = {
   getMessagesPage: 'okbot:get-messages-page',
   searchMessages: 'okbot:search-messages',
   getPromptContext: 'okbot:get-prompt-context',
+  getContextUsage: 'okbot:get-context-usage',
   chatStart: 'okbot:chat-start',
   /** Set or clear an in-place emoji reaction on a message. */
   setMessageReaction: 'okbot:set-message-reaction',

@@ -162,9 +162,9 @@ export function SettingsModal({
   const [sidebarDockMagnify, setSidebarDockMagnify] = useState(
     settings.sidebarDockMagnify !== false,
   );
-  const [translucent, setTranslucent] = useState(settings.translucent !== false);
+  const [translucent, setTranslucent] = useState(settings.translucent === true);
   useEffect(() => {
-    setTranslucent(settings.translucent !== false);
+    setTranslucent(settings.translucent === true);
   }, [settings.translucent]);
   // Tray theme submenu may persist while this modal is open — keep draft in sync
   // so autosave does not write the pre-tray theme back to client.json.
@@ -481,13 +481,13 @@ export function SettingsModal({
         setTheme(latest.theme);
         applyTheme(latest.theme);
         document.documentElement.dataset.translucent =
-          latest.translucent !== false ? 'true' : 'false';
+          latest.translucent === true ? 'true' : 'false';
         setLanguage(latest.language);
         setMicrophoneId(latest.microphoneId);
         setHardwareAcceleration(latest.hardwareAcceleration !== false);
         setAutoUpdate(latest.autoUpdate !== false);
         setSidebarDockMagnify(latest.sidebarDockMagnify !== false);
-        setTranslucent(latest.translucent !== false);
+        setTranslucent(latest.translucent === true);
         setDeveloperMode(latest.developerMode === true);
         setNotifications(latest.notifications !== false);
         setCloseAction(normalizeCloseAction(latest.closeAction));
@@ -1337,6 +1337,7 @@ export function SettingsModal({
                   <div className="settings-row" data-settings-id="compressRatio">
                     <span className="settings-row-label">
                       <span className="settings-row-label-text">{t(lang, 'compressRatio')}</span>
+                      <SettingsHelpTip text={t(lang, 'compressRatioHint')} />
                     </span>
                     <CompressRatioSlider
                       value={Number(compressRatioPct)}

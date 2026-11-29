@@ -10,6 +10,9 @@ import {
   resolveShellPatterns,
   tryCompileShellPattern,
   DEFAULT_CONTEXT_COMPRESSION,
+  CONTEXT_COMPRESS_RATIO,
+  CONTEXT_COMPRESS_RATIO_MIN,
+  CONTEXT_COMPRESS_RATIO_MAX,
   DEFAULT_SQUAD_CAPTAIN_PERSONA,
   DEFAULT_SQUAD_PLAYBOOK,
   normalizeSquadSettings,
@@ -107,6 +110,11 @@ assert.equal(resolveShellPatterns(normalizeSecuritySettings({ shellPatterns: [] 
 assert.ok(tryCompileShellPattern(String.raw`\bsudo\b`));
 assert.equal(tryCompileShellPattern('(unclosed'), null);
 
+assert.equal(CONTEXT_COMPRESS_RATIO, 0.3);
+assert.equal(CONTEXT_COMPRESS_RATIO_MIN, 0.1);
+assert.equal(CONTEXT_COMPRESS_RATIO_MAX, 0.9);
+assert.equal(DEFAULT_CONTEXT_COMPRESSION.ratio, CONTEXT_COMPRESS_RATIO);
+
 const cc = normalizeContextCompression(null);
 assert.equal(cc.ratio, DEFAULT_CONTEXT_COMPRESSION.ratio);
 assert.equal(cc.keepRecentMax, DEFAULT_CONTEXT_COMPRESSION.keepRecentMax);
@@ -114,6 +122,18 @@ assert.equal(cc.estimateSafetyFactor, DEFAULT_CONTEXT_COMPRESSION.estimateSafety
 assert.equal(normalizeContextCompression({ estimateSafetyFactor: 0.5 }).estimateSafetyFactor, 1);
 assert.equal(normalizeContextCompression({ estimateSafetyFactor: 9 }).estimateSafetyFactor, 3);
 assert.equal(normalizeContextCompression({ estimateSafetyFactor: 1.65 }).estimateSafetyFactor, 1.7);
+// Saved in-range ratios are preserved (including a previously default 0.6).
+assert.equal(normalizeContextCompression({ ratio: 0.6 }).ratio, 0.6);
+assert.equal(normalizeContextCompression({ ratio: 0.3 }).ratio, 0.3);
+assert.equal(normalizeContextCompression({ ratio: 0.1 }).ratio, 0.1);
+assert.equal(normalizeContextCompression({ ratio: 0.9 }).ratio, 0.9);
+// Out-of-range values clamp to 0.1–0.9; percent inputs map to 0–1 first.
+assert.equal(normalizeContextCompression({ ratio: 0.05 }).ratio, 0.1);
+assert.equal(normalizeContextCompression({ ratio: 0.95 }).ratio, 0.9);
+assert.equal(normalizeContextCompression({ ratio: 95 }).ratio, 0.9);
+assert.equal(normalizeContextCompression({ ratio: 60 }).ratio, 0.6);
+assert.equal(normalizeContextCompression({ ratio: 30 }).ratio, 0.3);
+assert.equal(normalizeContextCompression({}).ratio, CONTEXT_COMPRESS_RATIO);
 
 
 

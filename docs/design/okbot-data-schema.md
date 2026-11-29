@@ -29,6 +29,7 @@ Code sources of truth: `apps/gateway/src/storage/` (`FileStorage`, domain stores
       memory.md
       session.jsonl
       session-summary.json
+      context-usage.json
       skills/<slug>/SKILL.md       # + optional scripts/ references/ assets/ README.md
       resources.jsonl              # library index (created when first resource exists)
       resources/                   # ingested blobs (notes, images, …)
@@ -43,6 +44,7 @@ Code sources of truth: `apps/gateway/src/storage/` (`FileStorage`, domain stores
       squad.json                   # dual-write {id,name,description} only
       session.jsonl
       session-summary.json
+      context-usage.json
       resources.jsonl / resources/ / uploads/ / temp/
       tasks.jsonl / schedules.jsonl / run-checkpoint.json
       pending-hitl/…
@@ -72,7 +74,7 @@ Code sources of truth: `apps/gateway/src/storage/` (`FileStorage`, domain stores
 {
   // ClientSettings (chrome)
   theme: 'system' | 'light' | 'dark';
-  translucent: boolean;
+  translucent: boolean;              // default false; missing key = off; explicit true/false preserved
   language: string;                 // UI language code
   microphoneId: string;             // '' = system default
   hardwareAcceleration: boolean;
@@ -328,14 +330,105 @@ UI bubbles project from user/assistant text items + meta. Tool / SDK rows stay i
 
 ### 4.6 `session-summary.json`
 
+One atomically replaced JSON snapshot per owner; transcript rows remain in `session.jsonl`.
+
 ```ts
+interface HandoffBlock {
+  id: string;                // UUID; stable for the lifetime of a block
+  createdAt: string;         // ISO timestamp, unchanged on retrieval
+  summary: string;           // structured handoff prose; per-block summaryMaxChars
+  sourceRanges: Array<{
+    afterMessageId: string | null; // exclusive; null = transcript beginning
+    throughMessageId: string;     // inclusive; session.jsonl message IDs
+  }>;
+  lineage: string[];          // replaced block IDs, including transitive ancestors
+}
 {
-  summary: string;
-  coveredThroughId: string;
+  summary: string;            // model-facing projection of active blocks, without counts
+  coveredThroughId: string;   // last fully consumed original message
   updatedAt: string;
   lastEffectiveModel?: string;  // effectiveModelKey = baseURL + '\n' + modelId
+  contextCompressionEvents?: ContextUsageEvent[]; // latest 5000 compression markers; atomic with coverage
+  blocks?: HandoffBlock[];    // active handoff blocks in injection order
+  archivedBlocks?: HandoffBlock[]; // inactive replaced blocks; not injected or ranked
+  retrievalCounts?: Record<string, number>; // active AND archived block IDs; initially 0
 }
 ```
+
+`summary` contains stable block headers (ID + time) and prose, not retrieval metadata.
+The projection is not truncated to one block's budget. A legacy single `summary` without
+`blocks` is read losslessly as one block (`legacy:<coveredThroughId>`, original
+`updatedAt`, source range from transcript beginning); its deterministic identity is
+preserved on subsequent writes. A model-key-only snapshot can omit summary/coverage.
+
+On a compression trigger, rank existing active blocks by retrieval count ascending,
+then oldest `createdAt` (stable active order breaks exact ties). At **>=10**, merge only
+the first five into a fresh UUID/count-0 block, archive their content and counts, and
+retain the union of their source intervals and lineage. Then append **one** incremental
+block for newly folded original messages, if any (10 -> 6 -> 7). Other blocks retain
+content, IDs, and timestamps. Retries within the budget-shrinking pass accumulate into
+that same unpublished increment. No completed increment means no empty block.
+
+Only successfully returned original-text `search_history` hits increase counts:
+source intervals map result message IDs to active blocks; each block increments once
+per call even for multiple hits. Live-tail hits, empty/failed calls, and normal prompt
+injection do not count. Merged ranges still map old original messages to the new block;
+archived counts remain frozen. All fields live in the same snapshot but metadata is
+never injected. Retrieval updates are synchronous read/modify/write. Compression is
+serialized per owner, stages merge + increment, checks for a changed handoff before
+publishing, preserves concurrent count/model-key updates, and atomically renames the
+snapshot once. Failure/abort before commit leaves the previous snapshot intact;
+restarts resume from persisted coverage. The gateway is the sole writer for a data root.
+Coverage never cuts a tool call/result pair or an unfinished tool call. Invalid summary
+JSON fails closed rather than replacing history with a fresh summary.
+
+#### 4.6.1 `context-usage.json` and compression telemetry
+
+Optional per-owner atomic JSON snapshot, created on the first main-session model request.
+An absent file and absent summary telemetry mean no records, not zero historical usage.
+
+```ts
+type ContextUsageEvent = ({
+  kind: 'request';
+  tokens: number;                 // this request's INPUT tokens, not a running total
+  source: 'api' | 'estimate';
+  status: 'ok' | 'error';
+} | {
+  kind: 'compression';
+  before: number; after: number;  // same calibrated send-budget estimate before/after
+  source: 'estimate';
+  reason: 'ratio' | 'newTopic' | 'forced'; // forced includes manual/model-switch paths
+}) & {
+  id: string;                    // UUID
+  at: string;                    // ISO: request start or successful compression commit
+  order?: number;                // newly written records: process-monotonic tie breaker
+  model: string;                 // resolved/requested model ID; no provider credentials
+  limit: number;                 // model contextWindow configured at the event
+};
+// context-usage.json stores request events only:
+{ events: ContextUsageEvent[]; truncated: boolean }
+```
+
+Request telemetry retains the latest 5000 events. Successful compression events are
+stored in `session-summary.json.contextCompressionEvents` (latest 5000) in the **same
+atomic replacement** as handoff blocks and coverage. Failed/aborted/no-op compression
+never publishes a success marker; interruption cannot leave a marker without its
+summary or a committed summary without its marker. `readContextUsage` merges the two
+sources by time then stable `order`, returns the latest 5000, and flags retention.
+UI expansion keeps each compression's before and after points adjacent at the same
+instant, in that order; non-decreasing estimates remain non-decreasing.
+
+Only the main 1:1 or squad-captain model adapter is observed, including tool-loop
+requests and live/cold resumes. Member/mesh subruns, compression/classifier calls and
+maintenance models are excluded. API `inputTokens` is the per-response input (including
+cached input), never output or cumulative run usage. Missing/zero SDK usage and failed
+requests use a labeled local request estimate, including tool schemas and approximate
+image budget; it is not an API measurement and cannot account for unknown server-side
+conversation state. Compression uses the existing calibrated static+summary+live-tail
+budget on both sides, so it is approximate and may differ from adjacent API points.
+No cache-hit series or pre-recording history is inferred. Diagnostics never change
+visible message bodies; recording failure does not fail an otherwise valid model reply.
+Corrupt telemetry fails reads with an error and is not silently overwritten.
 
 ### 4.7 `resources.jsonl` + `resources/`
 

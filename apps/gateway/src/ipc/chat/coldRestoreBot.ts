@@ -1,4 +1,4 @@
-import { createId, resolveModelConfig } from '@okbot/shared';
+import { createId, resolveModelConfig, type ChatMessage } from '@okbot/shared';
 import {
   resumeAgentChatAfterHitl,
   runAgentChat,
@@ -42,6 +42,7 @@ import {
   emitAssistantMessageBubble,
   emitAssistantStatusPlaceholder,
   persistAssistantContent,
+  persistTurnUsageTrace,
   type LiveAssistantState,
   type TurnContext,
 } from './turnContext';
@@ -87,6 +88,18 @@ export async function resumeBotAfterRestart(
       const settings = ctx.storage.getSettings();
       const sendMessageEnabled = settings.tools?.send_message?.enabled !== false;
       let sentMessageThisTurn = false;
+      let lastSealedAssistant: ChatMessage | null = null;
+      const emitResumeTurn: typeof ctx.sendRuntimeEvent = (event) => {
+        if (
+          event.type === 'assistant_message' &&
+          event.botId === bot.id &&
+          event.message.role === 'assistant' &&
+          !event.message.meshExchange
+        ) {
+          lastSealedAssistant = event.message;
+        }
+        ctx.sendRuntimeEvent(event);
+      };
       const modelConfig = resolveModelConfig(settings.model, { providerId: bot.providerId, modelId: bot.modelId });
       const guards = createRunGuards({
         controller,
@@ -116,7 +129,7 @@ export async function resumeBotAfterRestart(
         });
         const meshExchange = createMeshExchangeHandler({
           storage: ctx.storage,
-          emit: (event) => ctx.sendRuntimeEvent(event),
+          emit: (event) => emitResumeTurn(event),
         });
 
         // Mesh ask_assistant callee HITL: serializedRunState belongs to the peer, not the caller.
@@ -187,7 +200,7 @@ export async function resumeBotAfterRestart(
               if (!approved) {
                 guards.budget.recordRejection(toolName, {}, output);
               }
-              ctx.sendRuntimeEvent({
+              emitResumeTurn({
                 type: 'tool_result',
                 botId: bot.id,
                 messageId: live.assistantId,
@@ -198,7 +211,7 @@ export async function resumeBotAfterRestart(
                 runId: resumeRunId,
               });
             },
-            ...attachTraceHooks(guards),
+            ...attachTraceHooks(guards, (sample) => ctx.storage.recordContextUsage(bot.id, sample)),
           });
 
           try {
@@ -224,7 +237,7 @@ export async function resumeBotAfterRestart(
             taskProgressManage: async (input) => {
               const r = await taskProgressManageForOwner(ctx.storage, bot.id)(input);
               try {
-                ctx.sendRuntimeEvent({
+                emitResumeTurn({
                   type: 'tasks_changed',
                   botId: bot.id,
                   tasks: ctx.storage.loadOpenTasks(bot.id),
@@ -279,7 +292,7 @@ export async function resumeBotAfterRestart(
                 runId: resumeRunId,
                 showThinking: modelConfig.showThinking,
                 storage: ctx.storage,
-                emit: (event) => ctx.sendRuntimeEvent(event),
+                emit: (event) => emitResumeTurn(event),
                 noteCommitted: (t) => meshFollowUp.noteCommitted(t),
               }, { persistVisible: !sendMessageEnabled });
             },
@@ -289,7 +302,7 @@ export async function resumeBotAfterRestart(
                 runId: resumeRunId,
                 showThinking: modelConfig.showThinking,
                 storage: ctx.storage,
-                emit: (event) => ctx.sendRuntimeEvent(event),
+                emit: (event) => emitResumeTurn(event),
                 noteCommitted: (t) => meshFollowUp.noteCommitted(t),
               }, { meshInterim: true, logLabel: 'commit mesh interim assistant' });
             },
@@ -304,7 +317,7 @@ export async function resumeBotAfterRestart(
                     runId: resumeRunId,
                     showThinking: modelConfig.showThinking,
                     storage: ctx.storage,
-                    emit: (event) => ctx.sendRuntimeEvent(event),
+                    emit: (event) => emitResumeTurn(event),
                     noteCommitted: (t) => meshFollowUp.noteCommitted(t),
                   });
                   sentMessageThisTurn = true;
@@ -320,14 +333,14 @@ export async function resumeBotAfterRestart(
               emitAssistantStatusPlaceholder(live, status, {
                 ownerId: bot.id,
                 runId: resumeRunId,
-                emit: (event) => ctx.sendRuntimeEvent(event),
+                emit: (event) => emitResumeTurn(event),
               }),
             onDelta: (delta) => {
               const piece = meshFollowUp.acceptDelta(delta);
               if (piece == null || !piece) return;
               live.assistantMsg.content += piece;
             },
-            ...attachTraceHooks(guards),
+            ...attachTraceHooks(guards, (sample) => ctx.storage.recordContextUsage(bot.id, sample)),
             onMeshExchange: meshExchange,
             onToolApprovalRequest: createApprovalWaiter(ctx, {
               ownerId: bot.id,
@@ -343,7 +356,7 @@ export async function resumeBotAfterRestart(
               if (!approved) {
                 guards.budget.recordRejection(toolName, {}, output);
               }
-              ctx.sendRuntimeEvent({
+              emitResumeTurn({
                 type: 'tool_result',
                 botId: bot.id,
                 messageId: live.assistantId,
@@ -401,35 +414,40 @@ export async function resumeBotAfterRestart(
             { reactedEmojisThisTurn: live.reactedEmojisThisTurn },
           );
         dropLeftoverFinalAfterSendMessage(live, sentMessageThisTurn);
-          if (result.usage) live.assistantMsg.usage = result.usage;
-          if (turnNoteCard && !controller.signal.aborted) {
-            live.assistantMsg.noteCard = turnNoteCard;
+        const botTrace = sealMessageTrace(
+          guards,
+          resolveRunFinishStatus({ aborted: controller.signal.aborted }),
+        );
+        const doneMeta = await persistTurnUsageTrace({
+          live,
+          lastSealed: lastSealedAssistant,
+          usage: result.usage,
+          trace: botTrace,
+          noteCard: controller.signal.aborted ? null : turnNoteCard,
+          host: {
+            ownerId: bot.id,
+            runId: resumeRunId,
+            storage: ctx.storage,
+            emit: emitResumeTurn,
+          },
+        });
+        if (result.usage && (result.usage.input || result.usage.output || result.usage.cache)) {
+          try {
+            ctx.storage.recordUsage(bot.id, result.usage, { modelId: modelConfig.model });
+          } catch (err) {
+            console.error('[okbot] record bot usage failed', err);
           }
-          const botTrace = sealMessageTrace(
-            guards,
-            resolveRunFinishStatus({ aborted: controller.signal.aborted }),
-          );
-          if (botTrace) live.assistantMsg.trace = botTrace;
-          if ((live.assistantMsg.content || '').trim() || live.assistantMsg.noteCard) {
-            await ctx.storage.upsertAssistantMessage(bot.id, live.assistantMsg, { runId: resumeRunId });
-          }
-          if (result.usage && (result.usage.input || result.usage.output || result.usage.cache)) {
-            try {
-              ctx.storage.recordUsage(bot.id, result.usage, { modelId: modelConfig.model });
-            } catch (err) {
-              console.error('[okbot] record bot usage failed', err);
-            }
-          }
-          ctx.sendRuntimeEvent({
-            type: 'done',
-            botId: bot.id,
-            messageId: live.assistantId,
-            content: live.assistantMsg.content,
-            usage: result.usage,
-            ...(botTrace ? { trace: botTrace } : {}),
-            ...(live.assistantMsg.noteCard ? { noteCard: live.assistantMsg.noteCard } : {}),
-            ...(controller.signal.aborted ? { aborted: true } : {}),
-          });
+        }
+        emitResumeTurn({
+          type: 'done',
+          botId: bot.id,
+          messageId: doneMeta.messageId,
+          content: doneMeta.content,
+          usage: result.usage,
+          ...(botTrace ? { trace: botTrace } : {}),
+          ...(doneMeta.noteCard ? { noteCard: doneMeta.noteCard } : {}),
+          ...(controller.signal.aborted ? { aborted: true } : {}),
+        });
           try {
             ctx.storage.clearRunCheckpoint(bot.id);
           } catch (err) {
@@ -453,7 +471,7 @@ export async function resumeBotAfterRestart(
           taskProgressManage: async (input) => {
             const result = await taskProgressManageForOwner(ctx.storage, bot.id)(input);
             try {
-              ctx.sendRuntimeEvent({
+              emitResumeTurn({
                 type: 'tasks_changed',
                 botId: bot.id,
                 tasks: ctx.storage.loadOpenTasks(bot.id),
@@ -515,7 +533,7 @@ export async function resumeBotAfterRestart(
               runId: resumeRunId,
               showThinking: modelConfig.showThinking,
               storage: ctx.storage,
-              emit: (event) => ctx.sendRuntimeEvent(event),
+              emit: (event) => emitResumeTurn(event),
               noteCommitted: (t) => meshFollowUp.noteCommitted(t),
             }, { persistVisible: !sendMessageEnabled });
           },
@@ -525,7 +543,7 @@ export async function resumeBotAfterRestart(
               runId: resumeRunId,
               showThinking: modelConfig.showThinking,
               storage: ctx.storage,
-              emit: (event) => ctx.sendRuntimeEvent(event),
+              emit: (event) => emitResumeTurn(event),
               noteCommitted: (t) => meshFollowUp.noteCommitted(t),
             }, { meshInterim: true, logLabel: 'commit mesh interim assistant' });
           },
@@ -540,7 +558,7 @@ export async function resumeBotAfterRestart(
                   runId: resumeRunId,
                   showThinking: modelConfig.showThinking,
                   storage: ctx.storage,
-                  emit: (event) => ctx.sendRuntimeEvent(event),
+                  emit: (event) => emitResumeTurn(event),
                   noteCommitted: (t) => meshFollowUp.noteCommitted(t),
                 });
                   sentMessageThisTurn = true;
@@ -556,7 +574,7 @@ export async function resumeBotAfterRestart(
             emitAssistantStatusPlaceholder(live, status, {
               ownerId: bot.id,
               runId: resumeRunId,
-              emit: (event) => ctx.sendRuntimeEvent(event),
+              emit: (event) => emitResumeTurn(event),
             }),
           onDelta: (delta) => {
             const piece = meshFollowUp.acceptDelta(delta);
@@ -564,10 +582,10 @@ export async function resumeBotAfterRestart(
             live.assistantMsg.content += piece;
         // Non-streaming UI: buffer until done; do not emit token deltas.
           },
-          ...attachTraceHooks(guards),
+          ...attachTraceHooks(guards, (sample) => ctx.storage.recordContextUsage(bot.id, sample)),
           onMeshExchange: createMeshExchangeHandler({
             storage: ctx.storage,
-            emit: (event) => ctx.sendRuntimeEvent(event),
+            emit: (event) => emitResumeTurn(event),
           }),
           onToolApprovalRequest: createApprovalWaiter(ctx, {
             ownerId: bot.id,
@@ -583,7 +601,7 @@ export async function resumeBotAfterRestart(
             if (!approved) {
               guards.budget.recordRejection(toolName, {}, output);
             }
-            ctx.sendRuntimeEvent({
+            emitResumeTurn({
               type: 'tool_result',
               botId: bot.id,
               messageId: live.assistantId,
@@ -643,21 +661,23 @@ export async function resumeBotAfterRestart(
           { reactedEmojisThisTurn: live.reactedEmojisThisTurn },
         );
         dropLeftoverFinalAfterSendMessage(live, sentMessageThisTurn);
-        if (result.usage) live.assistantMsg.usage = result.usage;
-        if (turnNoteCard && !controller.signal.aborted) {
-          live.assistantMsg.noteCard = turnNoteCard;
-        }
         const botTrace = sealMessageTrace(
           guards,
           resolveRunFinishStatus({ aborted: controller.signal.aborted }),
         );
-        if (botTrace) live.assistantMsg.trace = botTrace;
-        // Empty + no session row for this streaming id: skip upsert. Abort during
-        // HITL clears streamed text; unconditional upsert used to rebind/wipe the
-        // previous assistant turn (see FileStorage.upsertAssistantMessage).
-        if ((live.assistantMsg.content || '').trim() || live.assistantMsg.noteCard) {
-          await ctx.storage.upsertAssistantMessage(bot.id, live.assistantMsg, { runId: resumeRunId });
-        }
+        const doneMeta = await persistTurnUsageTrace({
+          live,
+          lastSealed: lastSealedAssistant,
+          usage: result.usage,
+          trace: botTrace,
+          noteCard: controller.signal.aborted ? null : turnNoteCard,
+          host: {
+            ownerId: bot.id,
+            runId: resumeRunId,
+            storage: ctx.storage,
+            emit: emitResumeTurn,
+          },
+        });
         if (result.usage && (result.usage.input || result.usage.output || result.usage.cache)) {
           try {
             ctx.storage.recordUsage(bot.id, result.usage, { modelId: modelConfig.model });
@@ -665,14 +685,14 @@ export async function resumeBotAfterRestart(
             console.error('[okbot] record bot usage failed', err);
           }
         }
-        ctx.sendRuntimeEvent({
+        emitResumeTurn({
           type: 'done',
           botId: bot.id,
-          messageId: live.assistantId,
-          content: live.assistantMsg.content,
+          messageId: doneMeta.messageId,
+          content: doneMeta.content,
           usage: result.usage,
           ...(botTrace ? { trace: botTrace } : {}),
-          ...(live.assistantMsg.noteCard ? { noteCard: live.assistantMsg.noteCard } : {}),
+          ...(doneMeta.noteCard ? { noteCard: doneMeta.noteCard } : {}),
           ...(controller.signal.aborted ? { aborted: true } : {}),
         });
         try {
@@ -698,19 +718,23 @@ export async function resumeBotAfterRestart(
             }),
           );
           dropLeftoverFinalAfterSendMessage(live, sentMessageThisTurn);
-          if (abortTrace && (live.assistantMsg.content || '').trim()) {
-            live.assistantMsg.trace = abortTrace;
-            try {
-              await ctx.storage.upsertAssistantMessage(bot.id, live.assistantMsg, { runId: resumeRunId });
-            } catch (err) {
-              console.error('[okbot] upsert aborted bot trace failed', err);
-            }
-          }
-          ctx.sendRuntimeEvent({
+          const doneMeta = await persistTurnUsageTrace({
+            live,
+            lastSealed: lastSealedAssistant,
+            trace: abortTrace,
+            aborted: true,
+            host: {
+              ownerId: bot.id,
+              runId: resumeRunId,
+              storage: ctx.storage,
+              emit: emitResumeTurn,
+            },
+          });
+          emitResumeTurn({
             type: 'done',
             botId: bot.id,
-            messageId: live.assistantId,
-            content: live.assistantMsg.content,
+            messageId: doneMeta.messageId,
+            content: doneMeta.content,
             ...(abortTrace ? { trace: abortTrace } : {}),
             aborted: true,
           });
@@ -741,7 +765,7 @@ export async function resumeBotAfterRestart(
           if (errTrace) live.assistantMsg.trace = errTrace;
           await ctx.storage.upsertAssistantMessage(bot.id, live.assistantMsg, { allowRebind: false, runId: resumeRunId });
         }
-        ctx.sendRuntimeEvent({
+        emitResumeTurn({
           type: 'error',
           botId: bot.id,
           messageId: live.assistantId,
@@ -752,7 +776,7 @@ export async function resumeBotAfterRestart(
         clearAssistantStatusPlaceholder(live, {
           ownerId: bot.id,
           runId: resumeRunId,
-          emit: (event) => ctx.sendRuntimeEvent(event),
+          emit: (event) => emitResumeTurn(event),
         });
         guards.dispose();
         unregisterOwnerRun(ctx.abortControllers, bot.id, resumeRunId, controller);

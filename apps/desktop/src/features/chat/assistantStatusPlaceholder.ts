@@ -2,6 +2,7 @@
  * Ephemeral next-reply placeholder from `set_status`.
  * Not a transcript message; never persisted. One placeholder per owner.
  */
+import { t, type UiLang } from '../../i18n';
 
 export type AssistantStatusPlaceholder = {
   messageId: string;
@@ -102,3 +103,14 @@ export function reduceAssistantStatusPlaceholders(
 
   return prev;
 }
+
+/** Host-emitted generic placeholder copy (gateway may send either locale). */
+const HOST_IMMEDIATE_ASSISTANT_STATUS = new Set(['正在处理', 'Working on it']);
+
+/** Map the host immediate placeholder to the current UI language. */
+export function displayAssistantStatus(lang: UiLang, status: string): string {
+  const text = (status || '').trim();
+  if (HOST_IMMEDIATE_ASSISTANT_STATUS.has(text)) return t(lang, 'statusWorking');
+  return text;
+}
+

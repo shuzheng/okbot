@@ -13962,3 +13962,30 @@ button.owner-task-row:hover {
   color: var(--fg);
   resize: vertical;
 }
+
+/* Context diagnostic shares the trace dialog's opaque token-based chrome. */
+.context-compression-modal { width: min(960px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
+.context-compression-modal .about-name { font-size: 18px; margin-top: 8px; }
+.context-compression-chart { width: 100%; height: auto; display: block; overflow: visible; }
+.context-compression-axis-title, .context-compression-legend, .context-compression-details { font-size: 12px; color: var(--muted); }
+.context-compression-grid line { stroke: var(--border); stroke-width: 1; }
+.context-compression-grid text, .context-compression-time { fill: var(--muted); font-size: 11px; }
+.context-compression-line { stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.context-compression-point { stroke: var(--accent); stroke-width: 1.5; fill: var(--accent); }
+.context-compression-point.estimate { fill: var(--bg); }
+.context-compression-window, .context-compression-marker { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.context-compression-limit-heading { color: var(--danger); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.context-compression-legend { display: flex; gap: 8px 18px; flex-wrap: wrap; margin: 8px 0; }
+.context-compression-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.context-compression-key { display: inline-block; width: 10px; height: 10px; border: 1px solid var(--accent); background: var(--accent); border-radius: 50%; }
+.context-compression-key.estimate { background: var(--bg); }
+.context-compression-key.marker, .context-compression-key.window { width: 20px; height: 0; background: none; border: none; border-top: 2px dashed var(--danger); border-radius: 0; }
+.context-compression-key.marker { width: 0; height: 12px; border-top: none; border-left: 2px dashed var(--danger); }
+.context-compression-details summary { cursor: pointer; padding: 8px 0; }
+.context-compression-details ul { list-style: none; padding: 0; max-height: 180px; overflow: auto; overflow-wrap: anywhere; }
+.context-compression-details li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.context-compression-error { color: var(--danger); overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .context-compression-modal { padding: 20px 12px; }
+  .context-compression-modal .about-meta { font-size: 12px; }
+}

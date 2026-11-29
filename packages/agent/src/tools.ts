@@ -1,7 +1,7 @@
 import { tool } from '@openai/agents';
 import { z } from 'zod';
 import type { SecuritySettings, ToolPreferences } from '@okbot/shared';
-import { DEFAULT_SECURITY } from '@okbot/shared';
+import { DEFAULT_SECURITY, isEmojiOnlyText } from '@okbot/shared';
 import {
   buildToolInputGuardrails,
   buildToolOutputGuardrails,
@@ -831,8 +831,11 @@ export function buildTools(
                 bits.push(
                   emoji ? `已在用户气泡上回应 ${emoji}` : '已清除该气泡上的表情回应',
                 );
-                // Only claim a text bubble when content is non-emoji prose.
-                if (content && content !== emoji) bits.push('并已回复消息');
+                // Host emits a bubble only when content is present and, if a
+                // reaction was set, it is not that emoji / emoji-only text.
+                const hostDropsText =
+                  Boolean(emoji) && (content === emoji || isEmojiOnlyText(content));
+                if (content && !hostDropsText) bits.push('并已回复消息');
                 return `${bits.join('，')}。`;
               }
               await emit(content);

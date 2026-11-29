@@ -1,3 +1,4 @@
+import { assistantDiagnosticMenuIds } from './contextUsageChart';
 import { Fragment, memo, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { ThinkingOrb } from 'thinking-orbs';
 import {
@@ -11,7 +12,10 @@ import {
 import { t, type UiLang } from '../../i18n';
 import { QuickTip } from '../../components/ui/QuickTip';
 import type { ToolCard } from '../../types';
-import type { AssistantStatusPlaceholder } from './assistantStatusPlaceholder';
+import {
+  displayAssistantStatus,
+  type AssistantStatusPlaceholder,
+} from './assistantStatusPlaceholder';
 import { FlatAvatar } from '../../components/ui/avatars';
 import { BotMentionChip } from '../../components/ui/BotMentionChip';
 import {
@@ -92,6 +96,7 @@ export type ChatTranscriptProps = {
   onCopyMessage: (message: ChatMessage) => boolean | Promise<boolean>;
   /** `ProviderDisplayName/modelNameOrId` for the active chat (usage popover). */
   usageModelRef?: string;
+  onViewContextCompression: () => void;
   onViewTurnTrace: (message: ChatMessage) => void;
   onJumpToQuotedMessage: (messageId: string) => void;
   onJumpToBottom: () => void;
@@ -212,6 +217,7 @@ function AssistantBubbleActions({
   usageModelRef,
   onCopyMessage,
   onQuoteMessage,
+  onViewContextCompression,
   onViewTurnTrace,
   onReactMessage,
 }: {
@@ -221,27 +227,27 @@ function AssistantBubbleActions({
   usageModelRef?: string;
   onCopyMessage: (message: ChatMessage) => boolean | Promise<boolean>;
   onQuoteMessage: (message: ChatMessage) => void;
+  onViewContextCompression: () => void;
   onViewTurnTrace: (message: ChatMessage) => void;
   onReactMessage: (message: ChatMessage, emoji: string) => void;
 }) {
   const moreBtnRef = useRef<HTMLButtonElement | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
-  const moreItems = developerMode
-    ? [
-        {
-          id: 'token-usage',
-          label: t(lang, 'viewTokenUsage'),
-          icon: <TokenUsageBarsIcon />,
-          onSelect: () => setUsageOpen(true),
-        },
-        {
-          id: 'turn-trace',
-          label: t(lang, 'viewTurnTrace'),
-          icon: <TurnTraceIcon />,
-          onSelect: () => onViewTurnTrace(message),
-        },
-      ]
-    : [];
+  const diagnosticItems = [
+    {
+      id: 'token-usage', label: t(lang, 'viewTokenUsage'), icon: <TokenUsageBarsIcon />,
+      onSelect: () => setUsageOpen(true),
+    },
+    {
+      id: 'turn-trace', label: t(lang, 'viewTurnTrace'), icon: <TurnTraceIcon />,
+      onSelect: () => onViewTurnTrace(message),
+    },
+    {
+      id: 'context-compression', label: t(lang, 'contextCompressionTitle'), icon: <ImmersiveChatIcon immersive />,
+      onSelect: onViewContextCompression,
+    },
+  ];
+  const moreItems = assistantDiagnosticMenuIds(developerMode).map((id) => diagnosticItems.find((item) => item.id === id)!);
   return (
     <div className={`bubble-actions${usageOpen ? ' is-pinned' : ''}`}>
       <button
@@ -436,6 +442,7 @@ export const ChatTranscript = memo(function ChatTranscript({
   onReactMessage,
   onCopyMessage,
   usageModelRef,
+  onViewContextCompression,
   onViewTurnTrace,
   onJumpToQuotedMessage,
   onJumpToBottom,
@@ -831,6 +838,7 @@ export const ChatTranscript = memo(function ChatTranscript({
                           usageModelRef={usageModelRef}
                           onCopyMessage={onCopyMessage}
                           onQuoteMessage={onQuoteMessage}
+                          onViewContextCompression={onViewContextCompression}
                           onViewTurnTrace={onViewTurnTrace}
                           onReactMessage={onReactMessage}
                         />
@@ -878,7 +886,7 @@ export const ChatTranscript = memo(function ChatTranscript({
                   <span className="status-placeholder-dot" />
                   <span className="status-placeholder-dot" />
                 </span>
-                <span className="chat-turn-status-text">{statusPlaceholder.status}</span>
+                <span className="chat-turn-status-text">{displayAssistantStatus(lang, statusPlaceholder.status)}</span>
               </div>
             </div>
           ) : null}

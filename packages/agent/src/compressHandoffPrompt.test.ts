@@ -16,6 +16,12 @@ for (const h of COMPRESS_HANDOFF_SECTION_HEADINGS) {
   assert.ok(system.includes(h), `missing heading ${h}`);
 }
 assert.match(system, /2000/);
+assert.match(system, /留下活线程：正在做什么和为什么写在「目标：」，下一步写在「未完成：」。/);
+assert.match(system, /已落盘的笔记、记忆、提交、diff、文件不要再抄正文。用路径、ID 或 URL 指向。/);
+assert.match(system, /未核实的结论写成待确认，不要写成定论。/);
+assert.match(system, /不要写入 API key、密码、令牌、身份等敏感信息。/);
+assert.match(system, /可在「其他：」下一行列出相关技能；没有则省略，不要单开章节。/);
+assert.doesNotMatch(system, /相关技能：/);
 
 const first = buildCompressHandoffUserPrompt('', 'hello delta');
 assert.match(first, /旧交接文档：（无，这是首次压缩）/);

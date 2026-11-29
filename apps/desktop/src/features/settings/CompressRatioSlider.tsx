@@ -6,14 +6,20 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
+import {
+  CONTEXT_COMPRESS_RATIO,
+  CONTEXT_COMPRESS_RATIO_MAX,
+  CONTEXT_COMPRESS_RATIO_MIN,
+} from '@okbot/shared';
 import { Liquid } from 'liquid-gooey';
 
-const MIN_PCT = 50;
-const MAX_PCT = 95;
+const MIN_PCT = Math.round(CONTEXT_COMPRESS_RATIO_MIN * 100);
+const MAX_PCT = Math.round(CONTEXT_COMPRESS_RATIO_MAX * 100);
+const DEFAULT_PCT = Math.round(CONTEXT_COMPRESS_RATIO * 100);
 const THUMB_PX = 24;
 
 function clampPct(n: number): number {
-  if (!Number.isFinite(n)) return Math.round(((MIN_PCT + MAX_PCT) / 2));
+  if (!Number.isFinite(n)) return DEFAULT_PCT;
   return Math.min(MAX_PCT, Math.max(MIN_PCT, Math.round(n)));
 }
 

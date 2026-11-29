@@ -1,3 +1,4 @@
+import { observeContextProvider } from './contextUsageModel.js';
 import { Agent, OpenAIProvider, RunState, Runner, tool, type Session, type SessionInputCallback, type Tool } from '@openai/agents';
 import { addTokenUsage, emptyTokenUsage, type TokenUsage } from '@okbot/shared';
 import { z } from 'zod';
@@ -618,7 +619,7 @@ function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) 
   });
 
   const runner = new Runner({
-    modelProvider: provider,
+    modelProvider: observeContextProvider(provider, input.model, input.onContextRequest),
     model: input.model.model,
     toolNotFoundBehavior: 'return_error_to_model',
   });

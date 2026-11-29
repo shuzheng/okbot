@@ -3,6 +3,7 @@
  */
 import assert from 'node:assert/strict';
 import {
+  displayAssistantStatus,
   reduceAssistantStatusPlaceholders,
   type AssistantStatusPlaceholder,
 } from './assistantStatusPlaceholder';
@@ -247,5 +248,14 @@ state = apply(state, {
   latestRunId: 'run-new',
 });
 assert.equal(state['bot-1']?.status, '正在核对新路径');
+
+
+{
+  assert.equal(displayAssistantStatus('zh', '正在处理'), '正在处理');
+  assert.equal(displayAssistantStatus('en', '正在处理'), 'Working on it');
+  assert.equal(displayAssistantStatus('en', 'Working on it'), 'Working on it');
+  assert.equal(displayAssistantStatus('zh', 'Working on it'), '正在处理');
+  assert.equal(displayAssistantStatus('en', '正在查看记忆'), '正在查看记忆');
+}
 
 console.log('assistantStatusPlaceholder.test.ts: ok');

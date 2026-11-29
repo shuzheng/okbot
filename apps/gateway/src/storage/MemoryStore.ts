@@ -14,6 +14,7 @@ import {
   selectMemoriesForPrompt,
 } from '@okbot/shared';
 import { ensureDir, writeJson, writeText } from './fs';
+import { handoffRevision, withHandoffBlocks } from './handoffBlocks';
 import { formatCappedMemoriesForPrompt } from './memoryPrompt';
 import type { OwnerLifecycle } from './ownerLifecycle';
 
@@ -344,7 +345,7 @@ export class MemoryStore {
     try {
       return JSON.parse(fs.readFileSync(file, 'utf8')) as Partial<SessionSummary>;
     } catch {
-      return null;
+      throw new Error('session_summary_corrupt');
     }
   }
 
@@ -356,12 +357,13 @@ export class MemoryStore {
     if (!summary || !coveredThroughId) return null;
     const lastEffectiveModel =
       typeof raw.lastEffectiveModel === 'string' ? raw.lastEffectiveModel.trim() : '';
-    return {
+    return withHandoffBlocks({
+      ...raw,
       summary,
       coveredThroughId,
-      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+      updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '1970-01-01T00:00:00.000Z',
       ...(lastEffectiveModel ? { lastEffectiveModel } : {}),
-    };
+    });
   }
 
   /**
@@ -383,11 +385,12 @@ export class MemoryStore {
     const key = (modelKey || '').trim();
     if (!key) return;
     this.deps.ensureBotLayout(botId);
-    const existing = this.readSessionSummaryRaw(botId) || {};
+    const existing = this.readSessionSummary(botId) || this.readSessionSummaryRaw(botId) || {};
     const summary = typeof existing.summary === 'string' ? existing.summary.trim() : '';
     const coveredThroughId =
       typeof existing.coveredThroughId === 'string' ? existing.coveredThroughId : '';
-    const next: Record<string, string> = {
+    const next = {
+      ...existing,
       lastEffectiveModel: key,
       updatedAt: new Date().toISOString(),
     };
@@ -398,22 +401,36 @@ export class MemoryStore {
     writeJson(this.sessionSummaryPath(botId), next);
   }
 
-  writeSessionSummary(botId: string, entry: SessionSummary): void {
+  writeSessionSummary(botId: string, entry: SessionSummary, expected?: SessionSummary | null): void {
     this.deps.ensureBotLayout(botId);
-    const maxChars = normalizeContextCompression(
-      this.deps.getSettings().contextCompression,
-    ).summaryMaxChars;
-    const existingKey =
-      typeof entry.lastEffectiveModel === 'string' && entry.lastEffectiveModel.trim()
-        ? entry.lastEffectiveModel.trim()
-        : this.readLastEffectiveModel(botId);
+    const current = this.readSessionSummary(botId);
+    if (expected !== undefined && handoffRevision(current) !== handoffRevision(expected)) {
+      throw new Error('session_summary_conflict');
+    }
+    const maxChars = normalizeContextCompression(this.deps.getSettings().contextCompression).summaryMaxChars;
     const next: SessionSummary = {
-      summary: clampSessionSummary(stripThinkContent(entry.summary), maxChars),
-      coveredThroughId: entry.coveredThroughId,
+      ...entry,
+      // Multi-block projection must not be clamped as if it were a single block.
+      summary: entry.blocks ? entry.summary : clampSessionSummary(stripThinkContent(entry.summary), maxChars),
       updatedAt: entry.updatedAt || new Date().toISOString(),
-      ...(existingKey ? { lastEffectiveModel: existingKey } : {}),
+      retrievalCounts: Object.fromEntries(
+        [...new Set([...Object.keys(entry.retrievalCounts ?? {}), ...Object.keys(current?.retrievalCounts ?? {})])]
+          .map((id) => [id, Math.max(entry.retrievalCounts?.[id] ?? 0, current?.retrievalCounts?.[id] ?? 0)]),
+      ),
+      lastEffectiveModel: this.readLastEffectiveModel(botId) || entry.lastEffectiveModel,
     };
     writeJson(this.sessionSummaryPath(botId), next);
+  }
+
+  recordSummaryRetrieval(botId: string, blockIds: string[]): void {
+    const current = this.readSessionSummary(botId);
+    if (!current || !blockIds.length) return;
+    const counts = { ...current.retrievalCounts };
+    const active = new Set(current.blocks?.map((b) => b.id));
+    for (const id of new Set(blockIds)) {
+      if (active.has(id)) counts[id] = (counts[id] ?? 0) + 1;
+    }
+    writeJson(this.sessionSummaryPath(botId), { ...current, retrievalCounts: counts });
   }
 
   /**

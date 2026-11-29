@@ -326,7 +326,7 @@ export async function startSquadTurn(
             assistantMsg.content += delta;
             // Non-streaming UI: buffer until done; do not emit token deltas.
           },
-          ...attachTraceHooks(guards),
+          ...attachTraceHooks(guards, (sample) => ctx.storage.recordContextUsage(squad.id, sample)),
           onToolApprovalRequest: createApprovalWaiter(ctx, {
             ownerId: squad.id,
             messageId: () => assistantId,
@@ -523,10 +523,14 @@ export async function startSquadTurn(
             }
           }
         }
+        const doneMessageId =
+          (assistantMsg.content || '').trim() || !lastSealedCaptainId
+            ? assistantId
+            : lastSealedCaptainId;
         emitTurn({
           type: 'done',
           botId: squad.id,
-          messageId: assistantId,
+          messageId: doneMessageId,
           content: assistantMsg.content,
           usage: result.usage,
           ...(squadTrace ? { trace: squadTrace } : {}),
@@ -581,10 +585,14 @@ export async function startSquadTurn(
               }
             }
           }
+          const doneMessageId =
+            (assistantMsg.content || '').trim() || !lastSealedCaptainId
+              ? assistantId
+              : lastSealedCaptainId;
           emitTurn({
             type: 'done',
             botId: squad.id,
-            messageId: assistantId,
+            messageId: doneMessageId,
             content: assistantMsg.content,
             ...(abortTrace ? { trace: abortTrace } : {}),
             ...(assistantMsg.noteCard ? { noteCard: assistantMsg.noteCard } : {}),

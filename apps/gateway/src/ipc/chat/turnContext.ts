@@ -9,6 +9,11 @@ import {
   listHttpUrlsFromText,
   stripThinkContent,
   type ChatMessage,
+  type LanguageCode,
+  type MessageTrace,
+  type NoteCardMeta,
+  type QuickChoice,
+  type TokenUsage,
 } from '@okbot/shared';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -361,6 +366,125 @@ export function dropLeftoverFinalAfterSendMessage(
   if (sentMessageThisTurn) state.assistantMsg.content = '';
 }
 
+/** Where this turn's aggregate usage / trace should land. */
+export type TurnUsageTraceCarrier = {
+  message: ChatMessage;
+  /** True when the live final is empty and we reuse the last sealed bubble. */
+  fromSealed: boolean;
+};
+
+/**
+ * One visible bubble per turn carries the aggregate usage and trace.
+ * Prefer the live final (`output_text` fallback or a card-only row). When
+ * that final is empty because `send_message` already delivered, use the last
+ * sealed bubble. Earlier `send_message` rows stay without usage so the turn
+ * is not counted twice.
+ */
+export function resolveTurnUsageTraceCarrier(
+  live: LiveAssistantState,
+  lastSealed: ChatMessage | null,
+): TurnUsageTraceCarrier {
+  if ((live.assistantMsg.content || '').trim()) {
+    return { message: live.assistantMsg, fromSealed: false };
+  }
+  if (lastSealed) {
+    return { message: lastSealed, fromSealed: true };
+  }
+  return { message: live.assistantMsg, fromSealed: false };
+}
+
+export type PersistTurnUsageTraceHost = {
+  ownerId: string;
+  runId?: string | null;
+  storage: {
+    upsertAssistantMessage: (
+      ownerId: string,
+      message: ChatMessage,
+      opts?: { allowRebind?: boolean; runId?: string | null },
+    ) => Promise<void>;
+    patchMessage: (
+      ownerId: string,
+      messageId: string,
+      patch: Partial<ChatMessage>,
+    ) => ChatMessage | null;
+  };
+  emit: (event: { type: 'assistant_message'; botId: string; message: ChatMessage }) => void;
+};
+
+export type PersistTurnUsageTraceResult = {
+  messageId: string;
+  content: string;
+  choice?: QuickChoice;
+  noteCard?: NoteCardMeta;
+};
+
+/**
+ * Persist usage / trace (and optional cards) onto the carrier bubble.
+ * Sealed `send_message` rows are patched in place — id, createdAt, and body
+ * stay unchanged; no empty live row is inserted. Live finals still upsert.
+ */
+export async function persistTurnUsageTrace(opts: {
+  live: LiveAssistantState;
+  lastSealed: ChatMessage | null;
+  usage?: TokenUsage | null;
+  trace?: MessageTrace | null;
+  choice?: QuickChoice | null;
+  noteCard?: NoteCardMeta | null;
+  aborted?: boolean;
+  host: PersistTurnUsageTraceHost;
+}): Promise<PersistTurnUsageTraceResult> {
+  const carrier = resolveTurnUsageTraceCarrier(opts.live, opts.lastSealed);
+  const choice = opts.aborted ? null : opts.choice || null;
+  const noteCard = opts.aborted ? null : opts.noteCard || null;
+
+  if (!carrier.fromSealed) {
+    if (opts.usage) opts.live.assistantMsg.usage = opts.usage;
+    if (opts.trace) opts.live.assistantMsg.trace = opts.trace;
+    if (choice) opts.live.assistantMsg.choice = choice;
+    if (noteCard) opts.live.assistantMsg.noteCard = noteCard;
+    const live = opts.live.assistantMsg;
+    if ((live.content || '').trim() || live.noteCard || live.choice) {
+      await opts.host.storage.upsertAssistantMessage(opts.host.ownerId, live, {
+        runId: opts.host.runId,
+      });
+    }
+    return {
+      messageId: live.id,
+      content: live.content,
+      ...(live.choice ? { choice: live.choice } : {}),
+      ...(live.noteCard ? { noteCard: live.noteCard } : {}),
+    };
+  }
+
+  const patch: Partial<ChatMessage> = {};
+  if (opts.usage) patch.usage = opts.usage;
+  if (opts.trace) patch.trace = opts.trace;
+  if (choice) patch.choice = choice;
+  if (noteCard) patch.noteCard = noteCard;
+  let sealed = carrier.message;
+  if (Object.keys(patch).length > 0) {
+    try {
+      const patched = opts.host.storage.patchMessage(opts.host.ownerId, sealed.id, patch);
+      if (patched) {
+        sealed = patched;
+        opts.host.emit({
+          type: 'assistant_message',
+          botId: opts.host.ownerId,
+          message: patched,
+        });
+      }
+    } catch (err) {
+      console.error('[okbot] attach usage/trace to sealed assistant failed', err);
+    }
+  }
+  return {
+    messageId: sealed.id,
+    content: sealed.content,
+    ...(sealed.choice ? { choice: sealed.choice } : {}),
+    ...(sealed.noteCard ? { noteCard: sealed.noteCard } : {}),
+  };
+}
+
 /**
  * send_message host: persist a new bubble from tool `content`, emit to UI,
  * rotate live streaming id (allowRebind: false on emitted rows).
@@ -467,6 +591,33 @@ export function emitAssistantStatusPlaceholder(
     ...(host.runId ? { runId: host.runId } : {}),
   });
   return 'ok';
+}
+
+/** Host-emitted generic placeholder shown as soon as a 1:1 turn starts. */
+export const IMMEDIATE_ASSISTANT_STATUS_ZH = '正在处理';
+export const IMMEDIATE_ASSISTANT_STATUS_EN = 'Working on it';
+
+/** Settings `language: system` falls back to Chinese, matching other gateway copy. */
+export function immediateAssistantStatusText(language: LanguageCode | undefined): string {
+  return language === 'en' ? IMMEDIATE_ASSISTANT_STATUS_EN : IMMEDIATE_ASSISTANT_STATUS_ZH;
+}
+
+/**
+ * Host-side immediate next-reply placeholder (same surface as model `set_status`).
+ * Skips when the tool is disabled, the origin is quiet, or live text already exists.
+ */
+export function emitImmediateAssistantStatusPlaceholder(
+  state: LiveAssistantState,
+  host: AssistantStatusHost,
+  opts: {
+    setStatusEnabled: boolean;
+    quiet: boolean;
+    language?: LanguageCode;
+  },
+): 'ok' | 'skipped_disabled' | 'skipped_quiet' | 'skipped_live_content' | 'empty' {
+  if (!opts.setStatusEnabled) return 'skipped_disabled';
+  if (opts.quiet) return 'skipped_quiet';
+  return emitAssistantStatusPlaceholder(state, immediateAssistantStatusText(opts.language), host);
 }
 
 /** Clear the ephemeral placeholder. Not a transcript row; safe at abort / empty done. */

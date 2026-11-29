@@ -1324,6 +1324,7 @@ export function createHttpOkbotBridge(): Record<string, (...args: any[]) => unkn
       }
     },
 
+    getContextUsage: (ownerId: string) => rpc('getContextUsage', { ownerId }),
     getPromptContext: (botId: string, messageId: string) =>
       rpc('getPromptContext', { botId, messageId }),
     searchMessages: (query: string, opts?: { limit?: number }) =>

@@ -192,6 +192,20 @@ assert.equal(stripEmojiOnlyAfterReaction('✅', undefined), '✅');
   await applyAssistantSendMessage(
     ctx,
     bot.id,
+    { reactToMessageId: userMsg.id, emoji: '✅', content: '🎉✨' },
+    async (c) => {
+      emitted.push(c);
+    },
+  );
+  assert.equal(emitted.length, 0, 'different emoji-only content must not create a bubble');
+}
+
+
+{
+  const emitted: string[] = [];
+  await applyAssistantSendMessage(
+    ctx,
+    bot.id,
     { reactToMessageId: userMsg.id, emoji: '✅', content: '收到，下一步开始调研。' },
     async (c) => {
       emitted.push(c);

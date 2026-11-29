@@ -57,6 +57,8 @@ function store() {
   assert.equal(result.summaryState?.coveredThroughId, 'm7');
   assert.ok(calls.length > 1, 'keep shrinks below the default of 5');
   assert.ok(calls.some((ids) => ids.length > 1));
+  assert.equal(result.summaryState?.blocks?.length, 1, 'budget retries produce one incremental block');
+  assert.equal(mem.writes.length, 1, 'publish the entire fold atomically, not once per retry');
 }
 
 {
@@ -67,6 +69,7 @@ function store() {
     ownerId: 'bot',
     model,
     contextCompression: DEFAULT_CONTEXT_COMPRESSION,
+    force: 'newTopic',
     staticText: 'hi',
     prior,
     compress: async (input) => ({

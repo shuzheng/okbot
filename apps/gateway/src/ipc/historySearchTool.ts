@@ -30,6 +30,8 @@ export function formatHistorySearchHits(hits: MessageSearchHit[]): string {
 export function historySearchForOwner(storage: FileStorage, ownerId: string) {
   return async (query: string, limit: number): Promise<string> => {
     const hits = await storage.searchMessagesForOwner(ownerId, query, { limit });
-    return formatHistorySearchHits(hits);
+    const result = formatHistorySearchHits(hits);
+    storage.recordSummaryRetrieval(ownerId, hits.map((h) => h.message.id));
+    return result;
   };
 }

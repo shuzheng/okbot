@@ -939,7 +939,7 @@ export interface ClientSettings {
   theme: ThemeMode;
   /**
    * Frost / glass translucency (sidebar vibrancy, drawers, pills, transparent
-   * BrowserWindow on darwin). Default true; missing on disk = on.
+   * BrowserWindow on darwin). Default false; missing on disk = off.
    * Explicit true/false on disk is preserved.
    */
   translucent: boolean;
@@ -990,7 +990,7 @@ export interface ClientSettings {
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
   theme: 'system',
-  translucent: true,
+  translucent: false,
   language: 'system',
   microphoneId: '',
   hardwareAcceleration: true,
@@ -1025,7 +1025,7 @@ export function normalizeClientSettings(raw: unknown): ClientSettings {
     hardwareAcceleration: src.hardwareAcceleration !== false,
     autoUpdate: src.autoUpdate !== false,
     sidebarDockMagnify: src.sidebarDockMagnify !== false,
-    translucent: src.translucent !== false,
+    translucent: src.translucent === true,
     developerMode: src.developerMode === true,
     notifications: src.notifications !== false,
     closeAction: normalizeCloseAction(src.closeAction),
@@ -1147,7 +1147,7 @@ export interface AppSettings {
   sidebarDockMagnify: boolean;
   /**
    * Frost / glass translucency (sidebar vibrancy, drawers, pills, transparent
-   * BrowserWindow on darwin). Default true; missing on disk = on.
+   * BrowserWindow on darwin). Default false; missing on disk = off.
    * Explicit true/false on disk is preserved.
    */
   translucent: boolean;
@@ -1629,7 +1629,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hardwareAcceleration: true,
   autoUpdate: true,
   sidebarDockMagnify: true,
-  translucent: true,
+  translucent: false,
   developerMode: false,
   settingsNavTab: 'general',
   settingsClientGroupExpanded: true,

@@ -75,6 +75,8 @@ import {
   dropLeftoverFinalAfterSendMessage,
   emitAssistantMessageBubble,
   emitAssistantStatusPlaceholder,
+  emitImmediateAssistantStatusPlaceholder,
+  persistTurnUsageTrace,
   shouldClearAssistantStatusOnTurnEnd,
   persistAssistantContent,
   resolveQuoteFields,
@@ -87,11 +89,20 @@ import {
   type TurnContext,
 } from './turnContext';
 
+/** Optional test seams so tests can observe emit order vs compress / model. */
+export type StartBotTurnDeps = {
+  resolveTopicCompressForce?: typeof resolveTopicCompressForce;
+  ensureSessionCompressed?: typeof ensureSessionCompressed;
+  runAgentChat?: typeof runAgentChat;
+  resumeAgentChatFromCheckpoint?: typeof resumeAgentChatFromCheckpoint;
+};
+
 /** 1:1 bot turn (behavior-preserving extract from registerChat). */
 export async function startBotTurn(
   ctx: TurnContext,
   payload: ChatStartPayload,
   text: string,
+  deps: StartBotTurnDeps = {},
 ): Promise<ChatStartResult> {
       const bots = ctx.storage.listBots();
       const bot = bots.find((b) => b.id === payload.botId);
@@ -202,6 +213,23 @@ export async function startBotTurn(
 
       const settings = ctx.storage.getSettings();
       const sendMessageEnabled = settings.tools?.send_message?.enabled !== false;
+      const setStatusEnabled = settings.tools?.set_status?.enabled !== false;
+      const uiLanguage = (ctx.getUiSettings?.() ?? settings).language;
+      // Show the next-reply placeholder immediately (same surface as set_status).
+      // Topic detect + compress still run next, before the model turn.
+      emitImmediateAssistantStatusPlaceholder(live, {
+        ownerId: bot.id,
+        runId: turnRunId,
+        emit: emitTurn,
+      }, {
+        setStatusEnabled,
+        quiet: isQuiet,
+        language: uiLanguage,
+      });
+      const resolveTopic = deps.resolveTopicCompressForce ?? resolveTopicCompressForce;
+      const ensureCompressed = deps.ensureSessionCompressed ?? ensureSessionCompressed;
+      const runChat = deps.runAgentChat ?? runAgentChat;
+      const resumeChat = deps.resumeAgentChatFromCheckpoint ?? resumeAgentChatFromCheckpoint;
       const modelConfig = resolveModelConfig(settings.model, { providerId: bot.providerId, modelId: bot.modelId });
       const guards = createRunGuards({
         controller,
@@ -235,7 +263,7 @@ export async function startBotTurn(
           lastEffectiveModel: ctx.storage.readLastEffectiveModel(bot.id),
           nextEffectiveModel: nextModelKey,
         });
-        const topicForce = await resolveTopicCompressForce({
+        const topicForce = await resolveTopic({
           model: modelConfig,
           contextCompression: settings.contextCompression,
           prior,
@@ -250,7 +278,7 @@ export async function startBotTurn(
         let summaryState: Awaited<ReturnType<typeof ensureSessionCompressed>>['summaryState'];
         let omitRecordIds: Awaited<ReturnType<typeof ensureSessionCompressed>>['omitRecordIds'];
         try {
-          const compressed = await withOwnerMaintenanceLock(bot.id, () => ensureSessionCompressed({
+          const compressed = await withOwnerMaintenanceLock(bot.id, () => ensureCompressed({
             storage: ctx.storage,
             ownerId: bot.id,
             model: modelConfig,
@@ -499,7 +527,7 @@ export async function startBotTurn(
             live.assistantMsg.content += piece;
             // Non-streaming UI: buffer until done / send_message; do not emit token deltas.
           },
-          ...attachTraceHooks(guards),
+          ...attachTraceHooks(guards, (sample) => ctx.storage.recordContextUsage(bot.id, sample)),
           onMeshExchange: createMeshExchangeHandler({
             storage: ctx.storage,
             emit: emitTurn,
@@ -557,11 +585,11 @@ export async function startBotTurn(
           softSteered: payload.softSteered,
           hasSerializedRunState: Boolean(steeredCheckpoint),
         })
-          ? await resumeAgentChatFromCheckpoint({
+          ? await resumeChat({
               ...agentTurnInput,
               serializedRunState: steeredCheckpoint!.serializedRunState,
             } satisfies ResumeAgentChatFromCheckpointInput)
-          : await runAgentChat({
+          : await runChat({
               ...agentTurnInput,
               history: [], // model history via session
               sessionInputCallback,
@@ -601,56 +629,27 @@ export async function startBotTurn(
           },
         );
         dropLeftoverFinalAfterSendMessage(live, sentMessageThisTurn);
-        if (result.usage) live.assistantMsg.usage = result.usage;
-        // Quick-choice + note preview cards: attach to the final reply when it has
-        // content; otherwise merge both onto the last bubble sealed this turn.
-        // (Independent attach — previously choice sealed-fallback was nested under
-        // the noteCard else-chain and got dropped when both needed fallback.)
-        const choice = turnChoice as QuickChoice | null;
-        const noteCard = turnNoteCard;
-        const liveHasContent = !!(live.assistantMsg.content || '').trim();
-        if (liveHasContent) {
-          if (choice) live.assistantMsg.choice = choice;
-          if (noteCard) live.assistantMsg.noteCard = noteCard;
-        } else if (
-          (choice || noteCard) &&
-          lastSealedAssistant &&
-          !controller.signal.aborted
-        ) {
-          const target: ChatMessage = { ...(lastSealedAssistant as ChatMessage) };
-          if (choice) target.choice = choice;
-          if (noteCard) target.noteCard = noteCard;
-          try {
-            await ctx.storage.upsertAssistantMessage(bot.id, target, {
-              allowRebind: false,
-              runId: parallelGate.runId,
-            });
-            emitTurn({ type: 'assistant_message', botId: bot.id, message: target });
-          } catch (err) {
-            console.error('[okbot] attach choice/note card failed', err);
-          }
-        } else if ((noteCard || choice) && !controller.signal.aborted) {
-          // manage_note / ask_choice succeeded but final text empty and nothing sealed —
-          // still park the card(s) on this turn's assistant row so UI can show them.
-          if (noteCard) live.assistantMsg.noteCard = noteCard;
-          if (choice) live.assistantMsg.choice = choice;
-        }
+        // Quick-choice + note preview cards travel with usage/trace onto the
+        // live final, or the last sealed send_message bubble when that final
+        // is empty. Do not upsert an empty leftover row.
         const botTrace = sealMessageTrace(
           guards,
           resolveRunFinishStatus({ aborted: controller.signal.aborted }),
         );
-        if (botTrace) live.assistantMsg.trace = botTrace;
-        // Empty + no session row for this streaming id: skip upsert. Abort during
-        // HITL clears streamed text; unconditional upsert used to rebind/wipe the
-        // previous assistant turn (see FileStorage.upsertAssistantMessage).
-        // Keep card-only rows (noteCard and/or choice) so desktop does not drop them.
-        if (
-          (live.assistantMsg.content || '').trim() ||
-          live.assistantMsg.noteCard ||
-          live.assistantMsg.choice
-        ) {
-          await ctx.storage.upsertAssistantMessage(bot.id, live.assistantMsg, { runId: parallelGate.runId });
-        }
+        const doneMeta = await persistTurnUsageTrace({
+          live,
+          lastSealed: lastSealedAssistant,
+          usage: result.usage,
+          trace: botTrace,
+          choice: controller.signal.aborted ? null : (turnChoice as QuickChoice | null),
+          noteCard: controller.signal.aborted ? null : turnNoteCard,
+          host: {
+            ownerId: bot.id,
+            runId: parallelGate.runId,
+            storage: ctx.storage,
+            emit: emitTurn,
+          },
+        });
         if (result.usage && (result.usage.input || result.usage.output || result.usage.cache)) {
           try {
             ctx.storage.recordUsage(bot.id, result.usage, { modelId: modelConfig.model });
@@ -671,12 +670,12 @@ export async function startBotTurn(
         emitTurn({
           type: 'done',
           botId: bot.id,
-          messageId: live.assistantId,
-          content: live.assistantMsg.content,
+          messageId: doneMeta.messageId,
+          content: doneMeta.content,
           usage: result.usage,
           ...(botTrace ? { trace: botTrace } : {}),
-          ...(live.assistantMsg.choice ? { choice: live.assistantMsg.choice } : {}),
-          ...(live.assistantMsg.noteCard ? { noteCard: live.assistantMsg.noteCard } : {}),
+          ...(doneMeta.choice ? { choice: doneMeta.choice } : {}),
+          ...(doneMeta.noteCard ? { noteCard: doneMeta.noteCard } : {}),
           ...(controller.signal.aborted ? { aborted: true } : {}),
         });
         // New-assistant onboarding: every answered step evolves SOUL.md + description
@@ -726,19 +725,23 @@ export async function startBotTurn(
             }),
           );
           dropLeftoverFinalAfterSendMessage(live, sentMessageThisTurn);
-          if (abortTrace && (live.assistantMsg.content || '').trim()) {
-            live.assistantMsg.trace = abortTrace;
-            try {
-              await ctx.storage.upsertAssistantMessage(bot.id, live.assistantMsg, { runId: parallelGate.runId });
-            } catch (err) {
-              console.error('[okbot] upsert aborted bot trace failed', err);
-            }
-          }
+          const doneMeta = await persistTurnUsageTrace({
+            live,
+            lastSealed: lastSealedAssistant,
+            trace: abortTrace,
+            aborted: true,
+            host: {
+              ownerId: bot.id,
+              runId: parallelGate.runId,
+              storage: ctx.storage,
+              emit: emitTurn,
+            },
+          });
           emitTurn({
             type: 'done',
             botId: bot.id,
-            messageId: live.assistantId,
-            content: live.assistantMsg.content,
+            messageId: doneMeta.messageId,
+            content: doneMeta.content,
             ...(abortTrace ? { trace: abortTrace } : {}),
             aborted: true,
           });

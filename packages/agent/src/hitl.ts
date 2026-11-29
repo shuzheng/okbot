@@ -1,3 +1,4 @@
+import { observeContextProvider } from './contextUsageModel.js';
 import {
   Agent,
   OpenAIProvider,
@@ -194,6 +195,7 @@ export function createAgentAndRunner(input: {
   meshAskTool?: Tool;
   onToolApprovalRequest?: HitlLoopHooks['onToolApprovalRequest'];
   onToolResult?: HitlLoopHooks['onToolResult'];
+  onContextRequest?: HitlLoopHooks['onContextRequest'];
   onModelTurnStart?: HitlLoopHooks['onModelTurnStart'];
   onModelTurnEnd?: HitlLoopHooks['onModelTurnEnd'];
   onApprovalWaitStart?: HitlLoopHooks['onApprovalWaitStart'];
@@ -280,7 +282,7 @@ export function createAgentAndRunner(input: {
     ...agentGuardrailsFromSecurity(security),
   });
   const runner = new Runner({
-    modelProvider: provider,
+    modelProvider: observeContextProvider(provider, input.model, input.onContextRequest),
     model: input.model.model,
     // Unknown tool names (e.g. model invents `shell` vs registered `run_shell`)
     // return a model-visible error so the run can retry instead of hard-stopping.

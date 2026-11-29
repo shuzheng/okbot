@@ -207,6 +207,18 @@ MCP 工具（名字以 `mcp_` 开头）不经过自动审批：`resolveToolAppro
 - 浏览器 Web UI 登录是 `POST /gateway-login`，服务端设 HttpOnly cookie `okbot_gateway_token`，不把令牌放进 URL 或 `sessionStorage`。API 请求带 `credentials: include`（附着窗口仍用 preload 里的 Bearer）。
 - 健康探测：没有已存令牌时只看 `GET /v1/health`。有令牌时走 `GET /v1/auth-challenge?nonce=`（不发送令牌），对**每一个**已存令牌算 HMAC-SHA256(token, nonce) 并返回 `macs[]`（兼旧字段 `mac`）；冒名端口无法收割令牌。
 
+## 会话交接块与压缩事务
+
+`apps/gateway/src/storage/sessionCompression.ts` 统一编排助手和小队的比例、换题、手动与模型切换压缩，保留预算收缩/超窗拒绝兜底。`handoffBlocks.ts` 负责稳定块投影、旧单摘要读取、选块排序、来源区间关联与工具配对安全边界；agent `compressSessionHistory` 按任务模式只处理本次增量或指定五块，不把已有交接全量输入增量摘要器。
+
+每 owner 的压缩队列串行执行模型调用，合并和增量先暂存，最后由 `MemoryStore.writeSessionSummary` 比较旧交接状态并一次原子替换；取回计数与模型键不参与状态冲突判定，写入时保留它们的最新值。`ipc/historySearchTool.ts` 在原文检索成功并完成结果格式化后，通过 `FileStorage.recordSummaryRetrieval` 按 source ranges 记录 active 块计数，每块每次调用去重；普通会话投影/界面搜索不记次数。已覆盖原文仍留在 session.jsonl，重启以持久化覆盖点续接。磁盘字段与合并规则以 [数据格式 §4.6](docs/design/okbot-data-schema.md#46-session-summaryjson) 为准。
+
+## 上下文用量诊断
+
+`packages/agent/src/contextUsageModel.ts` 包装主会话 model provider 的逐请求响应接口；`hitl.ts` 与小队队长 runner 使用包装，队员和 mesh provider 保持独立。`attachTraceHooks` 将主请求采样绑定到 owner，覆盖发送与冷恢复路径。`contextUsageStore.ts` 独立保存请求采样；压缩采样与 `sessionCompression.ts` 的交接事务同一次写入 `session-summary.json`，避免成功标记和覆盖点脱节。`FileStorage.readContextUsage` 合并有序记录，经只读 `getContextUsage` IPC/RPC 交给桌面、附着窗口和 Web UI。
+
+回复气泡菜单在开发者模式提供 `ContextCompressionModal`，复用 trace 模态框、主题 token 与既有 SVG 绘图方式，无新增图表依赖。`contextUsageChart.ts` 将压缩事件展开为同时间的前后两个真实采样值，窗口上限按各时刻配置绘成阶梯线；无数据/加载/错误均独立呈现，不推算旧历史或虚构缓存曲线。采样语义、保留边界和磁盘字段以[数据格式 §4.6.1](docs/design/okbot-data-schema.md#461-context-usagejson-and-compression-telemetry)为准。
+
 ## 现在仍成立的缺口
 
 - 附着窗口和浏览器网关不能按文件路径导入、导出助手包（文件在网关那台机器上）。备份/恢复与改 MCP 需要**超管令牌**（HTTP）；用户令牌不行。更新器在网关模式只读展示 `currentVersion`（来自 `GET /v1/app-info`），不能在附着窗口里下载安装。

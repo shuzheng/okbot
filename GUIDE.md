@@ -105,7 +105,7 @@ okbot/
 - Markdown 渲染、代码块复制；工具调用以 `ToolCardView` 插入在对应消息附近。  
 - 助手回复气泡「链路追踪」：查看**本条消息**的本轮链路（顶部为模型 / 工具聚合时间轴，下方为紧凑单行步骤列表：类型 + 名称 + 成功/失败 + 相对时间轴条 + 耗时，可展开看摘要；数据写在消息 `trace` 字段，随会话持久化）。  
 - 发送时可**自动换题压缩**（见 §8.4；设置可关）。  
-- **助手回复显示**：主进程不再向 UI 推送 token `delta`；可见助手气泡只由模型调用 `send_message`（`assistant_message`）产生，不做逐字流式。每条用户消息先 `send_message` 一句要做什么（忙时插入则同时说正在做的和要做的），再 `set_status` 开始第一步；某步有进展就立刻发一条，然后再 `set_status` 下一步（如有）；一件事做完发短结果，同轮还有其他未完成事项则自然带进度。一步一条，不按字数或句号切碎。程序不代写、不复制已发出的回复，也不把 SDK 运行记录或残留最终 `output_text`（含「已发送。」这类收尾）落成正式气泡；不改写已用 `send_message` 发出的正文，加载会话时也不去重或改写已落盘的正式回复。`send_message` 与最终回复是二选一的出口：本轮已用 `send_message` 发过内容，则不再把最终 `output_text` 封成气泡。本轮未调用 `send_message` 时，结束时仍可将最终 `output_text` 落成一条可见回复，以免空回合。开始干活或写回复前必须先调用 `set_status`（即使只回一条；`assistant_status`，不落盘、不是正式消息）；占位显示为加载动画图标加带光影扫过的步骤文字，无气泡、无边框特效；真实 `send_message` / 最终 `output_text` 到达后在同一位置替换该占位；本轮正常结束或手动停止且没有后续正式回复时清除。软接管中止会保留已有占位，替换回合的 `set_status` 可继续更新；旧回合迟到的结束事件不会清掉新回合的占位。UI 不展示空白或仅 `<think>`（含未闭合）的气泡。侧栏预览仍可在收齐后更新。`MarkdownContent` / `CodeBlock` / `ChatTranscript` / `SessionSidebar` 用 `memo`。  
+- **助手回复显示**：主进程不再向 UI 推送 token `delta`；可见助手气泡只由模型调用 `send_message`（`assistant_message`）产生，不做逐字流式。每条用户消息先 `send_message` 一句要做什么（忙时插入则同时说正在做的和要做的），再 `set_status` 开始第一步；某步有进展就立刻发一条，然后再 `set_status` 下一步（如有）；一件事做完发短结果，同轮还有其他未完成事项则自然带进度。一步一条，不按字数或句号切碎。程序不代写、不复制已发出的回复，也不把 SDK 运行记录或残留最终 `output_text`（含「已发送。」这类收尾）落成正式气泡；不改写已用 `send_message` 发出的正文，加载会话时也不去重或改写已落盘的正式回复。`send_message` 与最终回复是二选一的出口：本轮已用 `send_message` 发过内容，则不再把最终 `output_text` 封成气泡。本轮未调用 `send_message` 时，结束时仍可将最终 `output_text` 落成一条可见回复，以免空回合。本轮已用 `send_message` 发出可见气泡时，回合结束的合计 `usage` 与 `trace` 写在本轮最后一条 `send_message` 气泡上（`done` 事件的 `messageId` 与之对齐；不另插空泡，不改已发出的 id / 时间 / 正文）；同一回合更早的 `send_message` 气泡不挂用量，避免重复计量。未调用 `send_message`、以最终 `output_text` 落成气泡的，用量与链路仍写在该条上。用户发出消息后，主机立刻在下一条回复占位上显示「正在处理」（`assistant_status`，不落盘、不是正式消息），不必等模型调用 `set_status`；模型随后的 `set_status` 更新同一处占位。开始干活或写回复前模型仍须先调用 `set_status`（即使只回一条）；占位显示为加载动画图标加带光影扫过的步骤文字，无气泡、无边框特效；真实 `send_message` / 最终 `output_text` 到达后在同一位置替换该占位；本轮正常结束或手动停止且没有后续正式回复时清除。软接管中止会保留已有占位，替换回合的 `set_status` 可继续更新；旧回合迟到的结束事件不会清掉新回合的占位。UI 不展示空白或仅 `<think>`（含未闭合）的气泡。侧栏预览仍可在收齐后更新。`MarkdownContent` / `CodeBlock` / `ChatTranscript` / `SessionSidebar` 用 `memo`。  
 - 忙碌时 transcript **末行** ThinkingOrb + 阶段文案（思考中 / 正在回复 / 工具与命令 / **正在进化**——`done` 后、`chatStart` IPC 返回前的 persist 与 SOUL/skills/memory 刷新），排在最新用户/助手气泡下方，不遮挡；可「跳到底部」。自进化实际跑完后（非跳过、非中止），当前顶栏成员卡片播放一次 `DistortionWave type="center"`（见 §3.2）。
 - **贴底滚动**：用户未主动上滑时，新气泡 / 工具卡片 / 阶段切换 / Markdown 布局增高会通过 `ResizeObserver`（含子节点与 `.messages` 视口）+ `MutationObserver` + 双 `rAF` 继续钉在底部，并在约 220ms 后再钉一次以覆盖 bubble-enter / 晚到布局；程序化滚动用 `pinningScrollRef` 忽略，避免误判「已离开底部」。距底 ≤16px 视为真正触底（贴底 + 隐藏「回到底部」+ 清除未读计数），距底 >24px 才显示「回到底部」（紧滞回，消化亚像素抖动；不以末条消息进入视口为准）。半透明开时该按钮为毛玻璃（与对话顶栏成员 pill / 网关钮相同：`--panel` ~10% + `blur(10px)`，悬停略加密），关闭时回退实色 `--panel`。发送（含并行加任务）会强制重新贴底；用户上滑后不抢滚动。
 - **进行中的任务**（`OpenTasksPanel`）：仅展示 `status === 'in_progress'` 的任务及其步骤（pending/backlog/done 不进该卡）。composer 上方折叠卡，默认收起；展开时任务/步骤列表**向上**以 absolute 浮层叠在消息区上（不挤占消息高度），列表区毛玻璃同右侧抽屉（`--panel` ~10% + `blur(28px)`）；展开 chevron 逆时针旋至朝上（`rotate(-180deg)`），收起顺时针回位。编辑助手 **任务** tab 分三栏：未做（backlog，可手动删除）/ 进行中（pending+in_progress）/ 结束（done）。
@@ -235,7 +235,7 @@ okbot/
 
 | Tab（侧栏文案） | 内容 |
 |-----|------|
-| **通用设置** | 主题（系统/浅/深）、语言（系统/中/英）、**时区**（`settings.timezone`：可搜索 IANA 下拉；默认「自动检测」并显示当前主机时区与当地时间；显式选定后供定时任务等在 job 未写 timezone 时回退）、**半透明**（`settings.translucent`，默认开；开则侧栏毛玻璃/vibrancy/透明窗）、缩放特效（默认开；? 说明仿 MacOS Dock 动效）、麦克风、**硬件加速**（改后需重启）、**系统通知**（默认开，见 §3.1）、**关闭窗口**（`closeAction`：每次询问 / 最小化到托盘 / 退出，见 §3）。**高级**：**开发者模式**（`developerMode`，默认关；仅控制系统指令与若干调试入口，见上）。**不含**更新控件、网关服务、电脑连接与数据备份。**主助手**仍可由侧栏右键设/取消（`settings.defaultAssistantId`），通用页不再展示该下拉 |
+| **通用设置** | 主题（系统/浅/深）、语言（系统/中/英）、**时区**（`settings.timezone`：可搜索 IANA 下拉；默认「自动检测」并显示当前主机时区与当地时间；显式选定后供定时任务等在 job 未写 timezone 时回退）、**半透明**（`settings.translucent`，默认关；缺省或未写该键为关，已保存的 true/false 保留；开则侧栏毛玻璃/vibrancy/透明窗）、缩放特效（默认开；? 说明仿 MacOS Dock 动效）、麦克风、**硬件加速**（改后需重启）、**系统通知**（默认开，见 §3.1）、**关闭窗口**（`closeAction`：每次询问 / 最小化到托盘 / 退出，见 §3）。**高级**：**开发者模式**（`developerMode`，默认关；仅控制系统指令与若干调试入口，见上）。**不含**更新控件、网关服务、电脑连接与数据备份。**主助手**仍可由侧栏右键设/取消（`settings.defaultAssistantId`），通用页不再展示该下拉 |
 | **模型接入** | **自定义供应商**（可多条；行右端统一展开/收起箭头，展开后在行内级联嵌套「请求接口」与「模型列表」，样式同前略收窄：名称 / BaseURL / API Format / API Key / 每供应商模型目录）；模型行**连通测试**（按该供应商 baseURL/apiKey/apiFormat 对模型 id 发最小探针，IPC `testModelConnection`）；全局**默认模型**（下方下拉，供应商→模型；列表行不再用星标设默认）；模型列表按显示名 A–Z 稳定排序（无显示名则用 id；启停不打乱相对序；供应商顺序不变）；助手/小队覆盖同为 `providerId`+`modelId`；上下文压缩（自动换题、比例、保留上下限、摘要字数；新装默认更早压缩、多留原文） |
 | **工具授权** | 内置工具启用 + 审批策略（自动允许 / 询问；含 `read_skill`、`manage_schedule`、`web_fetch`、`web_search`）；**网页**小节（`settings.web`：搜索服务商 Tavily/Brave/Serper/自定义、API Key；自定义时另填接口协议与 base URL；内置三家始终走官方端点；`web_fetch` 是否允许内网）；**自动审批规则（AAR）** 列表（允许/先询问、关键词、失焦自动保存草稿；空规则丢弃；重名校验；列表限高滚动） |
 | **安全防护** | 总开关、拦截模式（reject / tripwire）、限制在家目录、允许/拒绝路径前缀、可编辑的危险 shell 正则列表（缺省用内置，可恢复默认）；与审批关系说明 |
@@ -260,7 +260,7 @@ okbot/
 **运行最大回合**（无设置项）：硬编码 `DEFAULT_RUNNER_MAX_TURNS`（100），经 `buildRunOpts` → `runner.run({ maxTurns })` 作用于 1:1 `runAgentChat` / HITL 恢复、小队队长/队员子运行、以及 mesh `ask_assistant` 嵌套运行；避免落入 SDK `DEFAULT_MAX_TURNS=10`。旧配置里的根级 `settings.maxTurns` 与 `settings.squad.captainMaxTurns` / `memberMaxTurns` 已忽略。
 
 
-**消息链路**（瀑布时间轴）：同一轮录音在内存里建成 `MessageTrace`（`turnId` / `spans[]`：`model` / `tool:*` / `wait_approval:*` / `system` 如 `compress`），回合结束时写入该助手气泡的 `trace`（session.jsonl `meta.trace`）。气泡「链路追踪」→ 模型/工具聚合时间轴 + 紧凑步骤列表（可展开看输入/输出摘要；可选 JSON）。
+**消息链路**（瀑布时间轴）：同一轮录音在内存里建成 `MessageTrace`（`turnId` / `spans[]`：`model` / `tool:*` / `wait_approval:*` / `system` 如 `compress`），回合结束时写入本轮承载用量的那条助手气泡的 `trace`（session.jsonl `meta.trace`：已用 `send_message` 时为最后一条 `send_message` 气泡，否则为最终 `output_text` 气泡）。气泡「链路追踪」→ 模型/工具聚合时间轴 + 紧凑步骤列表（可展开看输入/输出摘要；可选 JSON）。
 
 
 ### 6.1 本地 HTTP API（loopback）
@@ -484,9 +484,12 @@ instructions **拼装顺序**：稳定块在前（角色 / 花名册 / SOUL / �
 
 ### 8.4 上下文压缩（Summary + Buffer）
 
-- **比例触发**：估 token ≥ `contextWindow × ratio`（新装默认 ratio `0.6`；已有 `settings.json` 里写过的值保持不变），且 live buffer 长于 `keepRecentMin`。  
-- **默认保留最近原文**：新装 `keepRecentMin=8`、`keepRecentMax=12`（仍超出窗口时保留条数会降到 0）；更早内容相对上一版摘要做**增量**压缩，工具调用/结果以短摘要进入摘要器；结构化字段含目标 / 约定 / 路径 / 未完成 / 其他，字数受 `summaryMaxChars`（新装默认约 2000）约束。可在设置 → 模型 → 上下文压缩调整。  
-- 写入 `session-summary.json`：`summary`、`coveredThroughId`、`updatedAt`。推进标记 **不** trim `session.jsonl`（界面气泡不删）。  
+- **比例触发**：估 token ≥ `contextWindow × ratio`（默认 ratio `0.3`，可调范围 0.1–0.9），存在未覆盖原文或待合并的旧摘要块。
+- **默认保留最近原文**：新装 `keepRecentMin=8`、`keepRecentMax=12`（仍超出窗口时保留条数会降到 0）；更早未覆盖内容单独做**增量**压缩，不重写已有交接块，工具调用/结果以短摘要进入摘要器；结构化字段含目标 / 约定 / 路径 / 未完成 / 其他，每块字数受 `summaryMaxChars`（新装默认约 2000）约束。可在设置 → 模型 → 上下文压缩调整。
+- 交接块写活线程（正在做什么、为什么、下一步）。已落盘的笔记、记忆、提交、diff、文件只写路径、ID 或 URL，不抄正文。未核实的结论写成待确认，不要写成定论。不写入 API key、密码、令牌、身份等敏感信息。这段确实用过技能时，可在「其他：」下一行列出相关技能；没有则省略。
+- 交接文档由多条带稳定 ID / 时间的摘要块组成，平时只追加。触发压缩时先检查已有 active 块：达到 **10** 条，按**取回次数少优先、同次数更老优先**选 5 条合成 1 条，再追加本次增量（10 → 6 → 7）；未选中块不改写，新追加块不参与本轮合并。没有可压增量时不生成空块，但可只合并旧块。
+- 取回次数是会话元数据，不写入模型可见的交接正文。`search_history` 成功返回块覆盖的原始聊天时 +1，同次调用同块多条命中只算一次；普通注入、近聊命中、失败/空检索不算。合并块重新计 0，保留来源范围和旧块归档，仍可检索旧原文。
+- 块、来源、计数和 `coveredThroughId` 一起原子写入 `session-summary.json`；失败/中断不发布半份交接，并发检索计数不会被压缩覆盖。推进标记 **不** trim `session.jsonl`（界面气泡不删）。
 - **助手与小队共用** `ensureSessionCompressed`（`sessionCompression.ts`）；小队同样会推进自己的 `coveredThroughId`。  
 - 设置：`contextCompression.*`（设置 → 模型相关区），含 **自动换题压缩** 开关（`autoTopicCompress`，默认开）。  
 - **自动换题压缩**（发送路径，1:1 与小队相同）：  
@@ -495,7 +498,15 @@ instructions **拼装顺序**：稳定块在前（角色 / 花名册 / SOUL / �
   - 若否 / 判定失败 / live buffer 不足以压缩（≤ `keepRecentMin`）→ 不强制压缩；比例触发仍按原逻辑。  
   - 静默进行，不弹 toast。  
 - 估 token / 自动压缩一律按「摘要 + `coveredThroughId` 之后的尾部」计算；`coveredThroughId` 只前进到摘要器真正读过的最后一条，不回退。「查看完整上下文」与发送路径共用同一套投影。
-- 发送前若仍超出窗口，会丢掉较早的工具结果，还放不下就中止本轮；压缩得到的约定写入该助手记忆，并对掉出窗口的对话增量再跑一轮记忆抽取。
+- 发送前若仍超出窗口，会丢掉较早的工具结果，还放不下就中止本轮；覆盖边界不会拆散工具调用/结果或进行中的工具调用。对成功掉出窗口的对话增量再跑一轮记忆抽取。
+
+#### 上下文压缩查看
+
+开发者模式下，回复气泡的「更多」菜单在「消耗统计」「链路追踪」之后提供「上下文压缩」。弹框显示当前会话从开始记录后的上下文用量，支持刷新；旧会话没有记录时显示空态，不补画旧历史。
+
+纵轴是输入上下文 token，横轴是时间（UTC+8）。实心点表示主会话 API 每次请求的输入用量（包含缓存输入、不含输出），空心点表示估算；不是累计计费消耗。每次成功压缩有红色竖虚线，并在同一时刻先画压缩前、再画压缩后用量，因此下降直接体现在折线上；失败不画成功标记，估算没有下降时也不强造下降。压缩两侧使用同一发送预算估算口径，与 API 实测点可能不完全对齐。
+
+红色横向虚线按当时模型实际配置的窗口上限绘制，模型切换时上限阶梯变化；顶部标注记录中的最大上限。只采集一对一主模型或小队队长，含工具循环和恢复后的请求，不把队员、私聊子任务、压缩器或后台维护用量算进主会话。未返回用量或失败的请求标为本地材料估算，不能推断服务端未提供的历史状态。最多展示最近 5000 次事件，展开可读最近 100 个数据点；磁盘格式见数据格式文档 §4.6.1。
 
 ### 8.5 会话存储
 
@@ -518,7 +529,7 @@ instructions **拼装顺序**：稳定块在前（角色 / 花名册 / SOUL / �
 ## 9. Token 用量
 
 - Agent 从 SDK 抽取 input / output / **cache**（`packages/agent/src/usage.ts`）。  
-- 写入助手消息 `usage`，并累计 `~/.okbot/data/usage.json`（lifetime、daily、byOwner）。`recordTokenUsage` 对写文件做简单串行化。  
+- 写入助手消息 `usage`（本轮已用 `send_message` 时挂在最后一条 `send_message` 气泡上，未调用时挂在最终 `output_text` 气泡上；同一回合只计一次），并累计 `~/.okbot/data/usage.json`（lifetime、daily、byOwner）。`recordTokenUsage` 对写文件做简单串行化。  
 - **小队归因**：一轮小队对话的队长+成员合计只 `recordUsage(squad.id, result.usage)` 一次；`byOwner` 下小队为**聚合**用量。成员在小队中的 token **只**挂在交换气泡的 `usage` 上，不再写入成员 `byOwner`（避免 UsagePanel「成员行 + 小队行」双计）。  
 - **设置 → 用量**：总量卡片、按助手/小队分解、近 14 日 SVG 折线（input/output/cache）。  
 - **助手气泡悬停**：图表图标打开该轮用量；引用；最右侧 **复制**（与用户侧「复制在最左」镜像）。
