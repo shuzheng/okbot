@@ -49,9 +49,18 @@ export function shouldBlockNoteHtmlPreviewRequest(url: string): boolean {
   }
 }
 
+/**
+ * Typed as methods (not function properties) so parameter checking stays
+ * bivariant under `strictFunctionTypes`. That lets a real Electron
+ * `WebContents` (overloaded `.on`) and a test double both satisfy this type,
+ * and lets the preventDefault listeners typecheck at the call site.
+ */
 export type NoteHtmlPreviewWebContents = {
-  on: (event: string, listener: (...args: unknown[]) => void) => void;
-  setWindowOpenHandler: (handler: (details: { url: string }) => { action: 'allow' | 'deny' }) => void;
+  on(
+    event: 'will-navigate' | 'will-redirect' | 'will-attach-webview',
+    listener: (event: { preventDefault: () => void }) => void,
+  ): void;
+  setWindowOpenHandler(handler: (details: { url: string }) => { action: 'allow' | 'deny' }): void;
 };
 
 /** Deny navigation, redirects, and window.open on the capture window. */

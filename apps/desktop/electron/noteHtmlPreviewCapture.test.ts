@@ -61,7 +61,12 @@ assert.equal(shouldBlockNoteHtmlPreviewRequest(''), true);
 
 {
   const listeners = new Map<string, Array<(event: { preventDefault: () => void }, url?: string) => void>>();
-  let openHandler: ((details: { url: string }) => { action: 'allow' | 'deny' }) | null = null;
+  // Store the handler on an object so TS does not narrow a `let ... = null`
+  // binding to `null` (then `never` after assert.ok / !) after it is assigned
+  // only inside the mock's setWindowOpenHandler method.
+  const recorded: {
+    openHandler: ((details: { url: string }) => { action: 'allow' | 'deny' }) | null;
+  } = { openHandler: null };
   hardenNoteHtmlPreviewWindow({
     webContents: {
       on(event, listener) {
@@ -70,13 +75,14 @@ assert.equal(shouldBlockNoteHtmlPreviewRequest(''), true);
         listeners.set(event, list);
       },
       setWindowOpenHandler(handler) {
-        openHandler = handler;
+        recorded.openHandler = handler;
       },
     },
   });
   assert.ok(listeners.get('will-navigate')?.length);
   assert.ok(listeners.get('will-redirect')?.length);
   assert.ok(listeners.get('will-attach-webview')?.length);
+  const openHandler = recorded.openHandler;
   assert.ok(openHandler);
 
   for (const eventName of ['will-navigate', 'will-redirect', 'will-attach-webview'] as const) {
@@ -84,7 +90,7 @@ assert.equal(shouldBlockNoteHtmlPreviewRequest(''), true);
     listeners.get(eventName)![0]!(ev, 'https://evil.example/');
     assert.equal(ev.prevented, true, `${eventName} must preventDefault`);
   }
-  assert.equal(openHandler!({ url: 'https://evil.example/' }).action, 'deny');
+  assert.equal(openHandler({ url: 'https://evil.example/' }).action, 'deny');
 }
 
 {
