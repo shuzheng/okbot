@@ -119,23 +119,6 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     keywords: ['MCP', '扩展', 'MCP扩展', 'extension', 'MCP extensions', 'server', '服务器', 'plugin', '插件'],
   },
   {
-    id: 'developerMode',
-    tab: 'general',
-    labelKey: 'developerMode',
-    keywords: [
-      '高级',
-      'advanced',
-      '更多设置',
-      'more settings',
-      'developer',
-      '开发者',
-      '系统指令',
-      'instructions',
-      'debug',
-      '调试',
-    ],
-  },
-  {
     id: 'gatewayHttpApi',
     tab: 'gateway',
     labelKey: 'gatewayHttpApi',

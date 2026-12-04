@@ -247,6 +247,7 @@ export async function resumeSquadAfterRestart(
         try {
           ctx.storage.saveRunCheckpoint(squad.id, {
             kind: 'squad',
+            agent: 'captain',
             runId,
             messageId: assistantId,
             serializedRunState,

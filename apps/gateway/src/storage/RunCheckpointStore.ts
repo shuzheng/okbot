@@ -29,6 +29,7 @@ export function isRunCheckpointRecord(raw: unknown): raw is RunCheckpointRecord 
     return false;
   }
   if ('autoResumeEligible' in o && typeof o.autoResumeEligible !== 'boolean') return false;
+  if ('agent' in o && o.agent !== 'captain' && o.agent !== 'member') return false;
   return true;
 }
 
@@ -82,6 +83,7 @@ export class RunCheckpointStore {
         ? { userText: data.userText }
         : {}),
       ...(data.autoResumeEligible === false ? { autoResumeEligible: false } : {}),
+      ...(data.agent === 'captain' || data.agent === 'member' ? { agent: data.agent } : {}),
     };
     if (!record.serializedRunState) return;
     ensureDir(path.dirname(this.file(ownerId)));

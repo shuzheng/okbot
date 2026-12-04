@@ -2530,7 +2530,9 @@ a.footer-pill-seg {
   width: auto;
   min-width: var(--footer-row-h);
   padding: 0 12px 0 10px;
-  gap: 6px;
+  /* No gap while the label is collapsed — a 6px gap plus a zero-width
+     label shifts the download icon off-center in the circle. */
+  gap: 0;
   justify-content: center;
 }
 .footer-pill-expand-update:not(.is-expanded) .footer-pill-update-main {
@@ -2552,6 +2554,9 @@ a.footer-pill-seg {
 .footer-pill-label {
   font-size: 13px;
   font-weight: 600;
+  /* Parent .footer-pill-seg sets line-height: 0 for icon-only segments.
+     Inherit that and overflow: hidden clips 「更新」 / "Update" to 0 height. */
+  line-height: 20px;
   white-space: nowrap;
   letter-spacing: 0.02em;
   opacity: 0;
@@ -2560,6 +2565,10 @@ a.footer-pill-seg {
   transition:
     opacity 0.14s ease,
     max-width 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.footer-pill-expand-update.is-expanded[data-extras="1"] .footer-pill-update-main,
+.footer-pill-expand-update.is-expanded[data-extras="2"] .footer-pill-update-main {
+  gap: 6px;
 }
 .footer-pill-expand-update.is-expanded[data-extras="1"] .footer-pill-label,
 .footer-pill-expand-update.is-expanded[data-extras="2"] .footer-pill-label {

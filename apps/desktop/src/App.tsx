@@ -86,6 +86,7 @@ import {
   transcribeWithLocalWhisper,
 } from './voice';
 import { formatSystemError } from './utils/formatSystemError';
+import { appendVoiceTranscript } from './utils/appendVoiceTranscript';
 import { joinMenuSections } from './utils/joinMenuSections';
 import { showSystemNotification, truncateNotifyBody, windowIsFocused } from './utils/systemNotify';
 import { applyOptimisticSendFailure, rememberReconciledLocalId } from './utils/optimisticSend';
@@ -369,6 +370,8 @@ export function App() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const mediaChunksRef = useRef<Blob[]>([]);
   const voiceBusyRef = useRef(false);
+  /** Session that owned the composer when the current voice recording started. */
+  const voiceDraftOwnerRef = useRef<string | null>(null);
   const startingVoiceRef = useRef(false);
   const [voiceStatusLabel, setVoiceStatusLabel] = useState('');
   const streamingPreviewRef = useRef<Record<string, string>>({});
@@ -3160,12 +3163,14 @@ async function handleSend(retry?: {
   }
 
   async function stopVoiceRecording(transcribe: boolean) {
+    const startedOwnerId = voiceDraftOwnerRef.current;
     const recorder = mediaRecorderRef.current;
     if (!recorder) {
       listeningRef.current = false;
       setListening(false);
       setVoiceStatusLabel('');
       releaseMicStream();
+      voiceDraftOwnerRef.current = null;
       return;
     }
 
@@ -3203,11 +3208,13 @@ async function handleSend(retry?: {
 
     if (!transcribe) {
       setVoiceStatusLabel('');
+      voiceDraftOwnerRef.current = null;
       return;
     }
     if (blob.size < 64) {
       setVoiceStatusLabel('');
       setError(t(lang, 'speechTooShort'));
+      voiceDraftOwnerRef.current = null;
       return;
     }
 
@@ -3227,14 +3234,28 @@ async function handleSend(retry?: {
       if (!text) {
         setError(t(lang, 'speechEmpty'));
       } else {
-        const next = ((draftRef.current || '') + (draftRef.current ? ' ' : '') + text).trim();
-        updateDraft(next);
+        const result = appendVoiceTranscript({
+          transcript: text,
+          startedOwnerId,
+          currentOwnerId: draftOwnerRef.current,
+          currentDraft: draftRef.current || '',
+          draftsByOwner: draftsByOwnerRef.current,
+        });
+        if (result.currentDraft !== null) {
+          updateDraft(result.currentDraft);
+        } else if (result.applied) {
+          // User already switched sessions: keep the transcript on the
+          // original session's stored draft, not the visible composer.
+          draftsByOwnerRef.current = result.draftsByOwner;
+          setDraftPreviewsByOwner({ ...result.draftsByOwner });
+        }
       }
       requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(t(lang, 'speechRecognizeFailed', { error: msg }));
     } finally {
+      voiceDraftOwnerRef.current = null;
       voiceBusyRef.current = false;
       setListening(false);
       setVoiceStatusLabel('');
@@ -3269,6 +3290,7 @@ async function handleSend(retry?: {
     };
     mediaRecorderRef.current = recorder;
     listeningRef.current = true;
+    voiceDraftOwnerRef.current = draftOwnerRef.current;
     setListening(true);
     setVoiceStatusLabel(t(lang, 'listeningRecord'));
     setError('');
@@ -3277,6 +3299,7 @@ async function handleSend(retry?: {
     } catch (err) {
       mediaRecorderRef.current = null;
       listeningRef.current = false;
+      voiceDraftOwnerRef.current = null;
       setListening(false);
       setVoiceStatusLabel('');
       releaseMicStream();

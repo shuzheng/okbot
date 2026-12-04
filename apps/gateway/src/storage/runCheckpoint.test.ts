@@ -68,6 +68,45 @@ storage.saveRunCheckpoint(bot.id, {
 storage.clearPendingHitl(bot.id);
 assert.ok(storage.loadRunCheckpoint(bot.id));
 
+storage.clearRunCheckpoint(bot.id);
+storage.saveRunCheckpoint(bot.id, {
+  kind: 'squad',
+  agent: 'captain',
+  runId: 'run_4',
+  messageId: 'msg_4',
+  serializedRunState: '{"captain":true}',
+  createdAt: '2026-01-01T00:03:00.000Z',
+});
+assert.equal(storage.loadRunCheckpoint(bot.id)?.agent, 'captain');
+assert.equal(
+  isRunCheckpointRecord({
+    v: 1,
+    ownerId: 'b1',
+    kind: 'squad',
+    agent: 'member',
+    runId: 'r1',
+    messageId: 'm1',
+    serializedRunState: '{}',
+    createdAt: 't',
+    updatedAt: 't',
+  }),
+  true,
+);
+assert.equal(
+  isRunCheckpointRecord({
+    v: 1,
+    ownerId: 'b1',
+    kind: 'squad',
+    agent: 'other',
+    runId: 'r1',
+    messageId: 'm1',
+    serializedRunState: '{}',
+    createdAt: 't',
+    updatedAt: 't',
+  }),
+  false,
+);
+
 // Intentional stop/force-quit path clears both
 storage.clearRunCheckpoint(bot.id);
 assert.equal(storage.loadRunCheckpoint(bot.id), null);

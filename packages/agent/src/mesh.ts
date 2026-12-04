@@ -253,6 +253,7 @@ export function buildAskAssistantTool(input: BuildAskAssistantToolInput): Tool |
                 botId: peer.id,
                 toolName: MESH_ASK_TOOL_NAME,
                 task: taskText,
+                exchangeId,
               },
             }),
           onToolResult: input.onToolResult,
@@ -313,7 +314,33 @@ export type ResumeMeshCalleeAfterHitlInput = HitlLoopHooks & {
   callId?: string;
   arguments?: unknown;
   decision: ToolApprovalDecision;
+  /** Original ask exchangeId persisted on the pending HITL record. */
+  exchangeId?: string;
+  /** Fallback when old records lack exchangeId: that peer's latest unanswered ask id. */
+  unansweredAskExchangeId?: string;
 };
+
+/**
+ * Pick the exchange id used when a mesh callee HITL resume emits its reply.
+ * Prefer the persisted ask id; otherwise the latest unanswered ask for that peer.
+ */
+export function resolveMeshResumeExchangeId(input: {
+  persistedExchangeId?: string;
+  unansweredAskExchangeId?: string;
+}): { exchangeId: string; source: 'persisted' | 'unanswered-ask' | 'generated' } {
+  const persisted = input.persistedExchangeId?.trim();
+  if (persisted) return { exchangeId: persisted, source: 'persisted' };
+  const fallback = input.unansweredAskExchangeId?.trim();
+  if (fallback) {
+    console.warn(
+      '[okbot] mesh HITL resume missing exchangeId; falling back to latest unanswered ask',
+      fallback,
+    );
+    return { exchangeId: fallback, source: 'unanswered-ask' };
+  }
+  console.warn('[okbot] mesh HITL resume missing exchangeId and no unanswered ask to match');
+  return { exchangeId: createId('mesh'), source: 'generated' };
+}
 
 /** Note injected into the caller after a cold-restored ask_assistant callee finishes. */
 export function formatMeshResumeNote(peerName: string, task: string, reply: string): string {
@@ -338,6 +365,11 @@ export async function resumeMeshCalleeAfterHitl(
 ): Promise<{ reply: string; usage: import('@okbot/shared').TokenUsage; peerName: string; peerBotId: string; task: string }> {
   const peer = input.peer;
   const taskText = input.task.trim() || '（无）';
+  const resumeExchange = resolveMeshResumeExchangeId({
+    persistedExchangeId: input.exchangeId,
+    unansweredAskExchangeId: input.unansweredAskExchangeId,
+  });
+  const exchangeId = resumeExchange.exchangeId;
   const toolPrefs = input.tools ?? DEFAULT_TOOL_PREFERENCES;
   const security = input.security ?? DEFAULT_SECURITY;
   const imageApi = {
@@ -455,6 +487,7 @@ export async function resumeMeshCalleeAfterHitl(
           botId: peer.id,
           toolName: MESH_ASK_TOOL_NAME,
           task: taskText,
+          exchangeId,
         },
       }),
     onToolResult: input.onToolResult,
@@ -466,7 +499,7 @@ export async function resumeMeshCalleeAfterHitl(
   const usage = out.usage ?? emptyTokenUsage();
   await input.onMeshExchange?.({
     kind: 'reply',
-    exchangeId: createId('mesh'),
+    exchangeId,
     peerBotId: peer.id,
     peerName: peer.name,
     callerBotId: input.callerBotId,

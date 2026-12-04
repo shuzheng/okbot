@@ -116,6 +116,29 @@ type MeshExchangeEmit = (event: {
 }) => void;
 
 /**
+ * Most recent unanswered mesh ask for a peer in a session.
+ * Used when a cold-restored reply is missing the original exchangeId.
+ */
+export function findLatestUnansweredMeshAsk(
+  messages: readonly ChatMessage[],
+  opts: { peerBotId: string; callerBotId?: string; direction?: 'sent' | 'received' },
+): ChatMessage | undefined {
+  const direction = opts.direction ?? 'sent';
+  return [...messages]
+    .reverse()
+    .find((m) => {
+      const ex = m.meshExchange;
+      if (!ex) return false;
+      const dir = ex.direction === 'received' ? 'received' : 'sent';
+      if (dir !== direction) return false;
+      if (ex.peerBotId !== opts.peerBotId) return false;
+      if (opts.callerBotId && ex.callerBotId !== opts.callerBotId) return false;
+      if ((ex.reply || '').trim()) return false;
+      return Boolean(ex.exchangeId);
+    });
+}
+
+/**
  * 1:1 mesh UI (per hop):
  * - On ask: this hop's caller session gets 「已发消息给」; callee session gets 「消息来自」(caller).
  * - On reply: patch both rows' meta; caller session also gets 「消息来自」(peer).
@@ -219,10 +242,25 @@ export function createMeshExchangeHandler(input: {
     }
 
     const replyAt = new Date().toISOString();
-    const sent = findExchange(callerSessionId, exchangeId, 'sent');
+    let sent = findExchange(callerSessionId, exchangeId, 'sent');
+    let resolvedExchangeId = exchangeId;
     if (!sent?.meshExchange) {
-      console.warn('[okbot] mesh reply without matching ask row', exchangeId);
-    } else {
+      sent = findLatestUnansweredMeshAsk(storage.getMessages(callerSessionId), {
+        peerBotId,
+        callerBotId,
+      });
+      if (sent?.meshExchange) {
+        resolvedExchangeId = sent.meshExchange.exchangeId;
+        console.warn(
+          '[okbot] mesh reply without matching ask row; falling back to latest unanswered ask',
+          exchangeId,
+          resolvedExchangeId,
+        );
+      } else {
+        console.warn('[okbot] mesh reply without matching ask row', exchangeId);
+      }
+    }
+    if (sent?.meshExchange) {
       patchStatus(callerSessionId, sent, {
         ...sent.meshExchange,
         direction: sent.meshExchange.direction === 'received' ? 'received' : 'sent',
@@ -233,7 +271,14 @@ export function createMeshExchangeHandler(input: {
 
     // Callee inbound row: attach reply for the exchange panel
     if (peerBotId && peerBotId !== callerSessionId) {
-      const inbound = findExchange(peerBotId, exchangeId, 'received');
+      let inbound = findExchange(peerBotId, resolvedExchangeId, 'received');
+      if (!inbound?.meshExchange) {
+        inbound = findLatestUnansweredMeshAsk(storage.getMessages(peerBotId), {
+          peerBotId,
+          callerBotId,
+          direction: 'received',
+        });
+      }
       if (inbound?.meshExchange) {
         patchStatus(peerBotId, inbound, {
           ...inbound.meshExchange,
@@ -252,7 +297,7 @@ export function createMeshExchangeHandler(input: {
       content: `消息来自 ${peerLabel}`,
       createdAt: replyAt,
       meshExchange: {
-        exchangeId,
+        exchangeId: resolvedExchangeId,
         peerBotId,
         peerName: peerLabel,
         callerBotId,

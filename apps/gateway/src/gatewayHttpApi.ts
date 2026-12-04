@@ -15,6 +15,7 @@ import { normalizeMessageAttachments } from './storage/sessionJsonl';
 import { persistAppSettings } from './ipc/registerEntity';
 import { blankMcpSecrets, parseMessagesLimit, resolveGatewaySettingsWrite } from './gatewaySettingsWrite';
 import { isProbeNonce, probeChallengeMac } from './authChallenge';
+import { assertSafeOwnerSegment } from './storage/ids.js';
 import { readDesktopAppVersion } from './appVersion';
 import { createEntityOps } from './entityOps';
 import { isGatewayRpcAdminOp, runGatewayRpc } from './gatewayRpc';
@@ -211,6 +212,52 @@ function matchPath(url: string): { pathname: string; parts: string[] } {
   }
   const parts = pathname.replace(/\/+$/, '').split('/').filter(Boolean);
   return { pathname, parts };
+}
+
+type HttpOwnerKind = 'bots' | 'squads';
+
+type HttpOwnerResult =
+  | { ok: true; id: string }
+  | {
+      ok: false;
+      status: 400 | 404;
+      error: 'missing_id' | 'invalid_id' | 'bot_not_found' | 'squad_not_found';
+    };
+
+/** Reject empty / path-escape owner segments before any storage path is resolved. */
+function parseHttpOwnerSegment(raw: string): HttpOwnerResult {
+  const id = (raw || '').trim();
+  if (!id) return { ok: false, status: 400, error: 'missing_id' };
+  try {
+    return { ok: true, id: assertSafeOwnerSegment(id) };
+  } catch {
+    return { ok: false, status: 400, error: 'invalid_id' };
+  }
+}
+
+/**
+ * Safe segment plus roster confirmation. Do not use assertOwnerAlive as
+ * "owner exists" — that only checks an in-process deletion tombstone.
+ */
+function resolveHttpOwnerId(
+  storage: { listBots(): { id: string }[]; listSquads(): { id: string }[] },
+  kind: HttpOwnerKind,
+  raw: string,
+): HttpOwnerResult {
+  const parsed = parseHttpOwnerSegment(raw);
+  if (!parsed.ok) return parsed;
+  if (kind === 'squads') {
+    if (!storage.listSquads().some((s) => s.id === parsed.id)) {
+      return { ok: false, status: 404, error: 'squad_not_found' };
+    }
+  } else if (!storage.listBots().some((b) => b.id === parsed.id)) {
+    return { ok: false, status: 404, error: 'bot_not_found' };
+  }
+  return parsed;
+}
+
+function httpOwnerKind(part: string): HttpOwnerKind {
+  return part === 'squads' ? 'squads' : 'bots';
 }
 
 /** Prefer Accept: text/event-stream as the SSE switch (not a bare wildcard). */
@@ -950,7 +997,12 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         (parts[1] === 'bots' || parts[1] === 'squads') &&
         parts[3] === 'messages'
       ) {
-        const id = parts[2] || '';
+        const parsed = parseHttpOwnerSegment(parts[2] || '');
+        if (!parsed.ok) {
+          sendJson(res, parsed.status, { ok: false, error: parsed.error });
+          return;
+        }
+        const id = parsed.id;
         const url = new URL(req.url || '/', 'http://127.0.0.1');
         const limit = parseMessagesLimit(url.searchParams.get('limit'));
         const before = (url.searchParams.get('beforeMessageId') || '').trim();
@@ -970,7 +1022,12 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         (parts[1] === 'bots' || parts[1] === 'squads') &&
         parts[3] === 'tasks'
       ) {
-        const id = parts[2] || '';
+        const parsed = parseHttpOwnerSegment(parts[2] || '');
+        if (!parsed.ok) {
+          sendJson(res, parsed.status, { ok: false, error: parsed.error });
+          return;
+        }
+        const id = parsed.id;
         const url = new URL(req.url || '/', 'http://127.0.0.1');
         const all = url.searchParams.get('all') === '1' || url.searchParams.get('all') === 'true';
         try {
@@ -997,9 +1054,14 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         (parts[1] === 'bots' || parts[1] === 'squads') &&
         parts[3] === 'tasks'
       ) {
-        const id = parts[2] || '';
+        const owner = resolveHttpOwnerId(deps.ctx.storage, httpOwnerKind(parts[1]), parts[2] || '');
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
+          return;
+        }
+        const id = owner.id;
         const taskId = decodeURIComponent(parts[4] || '');
-        if (!id || !taskId) {
+        if (!taskId) {
           sendJson(res, 400, { ok: false, error: 'missing_ids' });
           return;
         }
@@ -1033,7 +1095,12 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         (parts[1] === 'bots' || parts[1] === 'squads') &&
         parts[3] === 'resources'
       ) {
-        const id = parts[2] || '';
+        const parsed = parseHttpOwnerSegment(parts[2] || '');
+        if (!parsed.ok) {
+          sendJson(res, parsed.status, { ok: false, error: parsed.error });
+          return;
+        }
+        const id = parsed.id;
         try {
           const resources = deps.ctx.storage.listOwnerResources(id);
           sendJson(res, 200, { ok: true, resources });
@@ -1052,9 +1119,14 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         (parts[1] === 'bots' || parts[1] === 'squads') &&
         parts[3] === 'resources'
       ) {
-        const id = parts[2] || '';
+        const owner = resolveHttpOwnerId(deps.ctx.storage, httpOwnerKind(parts[1]), parts[2] || '');
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
+          return;
+        }
+        const id = owner.id;
         const resourceId = decodeURIComponent(parts[4] || '');
-        if (!id || !resourceId) {
+        if (!resourceId) {
           sendJson(res, 400, { ok: false, error: 'missing_ids' });
           return;
         }
@@ -1080,9 +1152,14 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         parts[3] === 'resources' &&
         parts[5] === 'text'
       ) {
-        const id = parts[2] || '';
+        const owner = resolveHttpOwnerId(deps.ctx.storage, httpOwnerKind(parts[1]), parts[2] || '');
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
+          return;
+        }
+        const id = owner.id;
         const resourceId = decodeURIComponent(parts[4] || '');
-        if (!id || !resourceId) {
+        if (!resourceId) {
           sendJson(res, 400, { ok: false, error: 'missing_ids' });
           return;
         }
@@ -1108,9 +1185,14 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         parts[3] === 'resources' &&
         parts[5] === 'text'
       ) {
-        const id = parts[2] || '';
+        const owner = resolveHttpOwnerId(deps.ctx.storage, httpOwnerKind(parts[1]), parts[2] || '');
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
+          return;
+        }
+        const id = owner.id;
         const resourceId = decodeURIComponent(parts[4] || '');
-        if (!id || !resourceId) {
+        if (!resourceId) {
           sendJson(res, 400, { ok: false, error: 'missing_id' });
           return;
         }
@@ -1140,11 +1222,12 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         (parts[1] === 'bots' || parts[1] === 'squads') &&
         parts[3] === 'resources'
       ) {
-        const id = parts[2] || '';
-        if (!id) {
-          sendJson(res, 400, { ok: false, error: 'missing_id' });
+        const owner = resolveHttpOwnerId(deps.ctx.storage, httpOwnerKind(parts[1]), parts[2] || '');
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
           return;
         }
+        const id = owner.id;
         void (async () => {
           try {
             const raw = await readBody(req);
@@ -1222,24 +1305,16 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         parts[1] === 'squads' &&
         parts[3] === 'uploads';
       if (isBotUpload || isSquadUpload) {
-        const id = parts[2] || '';
-        if (!id) {
-          sendJson(res, 400, { ok: false, error: 'missing_id' });
+        const owner = resolveHttpOwnerId(
+          deps.ctx.storage,
+          isBotUpload ? 'bots' : 'squads',
+          parts[2] || '',
+        );
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
           return;
         }
-        if (isBotUpload) {
-          const bot = deps.ctx.storage.listBots().find((b) => b.id === id);
-          if (!bot) {
-            sendJson(res, 404, { ok: false, error: 'bot_not_found' });
-            return;
-          }
-        } else {
-          const squad = deps.ctx.storage.listSquads().find((s) => s.id === id);
-          if (!squad) {
-            sendJson(res, 404, { ok: false, error: 'squad_not_found' });
-            return;
-          }
-        }
+        const id = owner.id;
         let parsed: { name?: unknown; dataBase64?: unknown; mime?: unknown } = {};
         try {
           // Base64 of 25MB ≈ 34MB; leave headroom for JSON wrappers.
@@ -1624,11 +1699,16 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         parts[3] === 'messages';
 
       if (isBotMsg || isSquadMsg) {
-        const id = parts[2] || '';
-        if (!id) {
-          sendJson(res, 400, { ok: false, error: 'missing_id' });
+        const owner = resolveHttpOwnerId(
+          deps.ctx.storage,
+          isBotMsg ? 'bots' : 'squads',
+          parts[2] || '',
+        );
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
           return;
         }
+        const id = owner.id;
 
         let parsed: JsonBody = {};
         try {
@@ -1682,20 +1762,6 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         const attachments = normalizeMessageAttachments(parsed.attachments, id, {
           dataRoot: deps.ctx.storage.dataRoot,
         });
-
-        if (isBotMsg) {
-          const bot = deps.ctx.storage.listBots().find((b) => b.id === id);
-          if (!bot) {
-            sendJson(res, 404, { ok: false, error: 'bot_not_found' });
-            return;
-          }
-        } else {
-          const squad = deps.ctx.storage.listSquads().find((s) => s.id === id);
-          if (!squad) {
-            sendJson(res, 404, { ok: false, error: 'squad_not_found' });
-            return;
-          }
-        }
 
         const sessionId = id;
         const apiTokenFields = authTokenId ? { apiTokenId: authTokenId } : {};
@@ -1860,9 +1926,14 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         parts[3] === 'messages' &&
         parts[5] === 'reaction'
       ) {
-        const ownerId = parts[2] || '';
+        const owner = resolveHttpOwnerId(deps.ctx.storage, httpOwnerKind(parts[1]), parts[2] || '');
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
+          return;
+        }
+        const ownerId = owner.id;
         const messageId = parts[4] || '';
-        if (!ownerId || !messageId) {
+        if (!messageId) {
           sendJson(res, 400, { ok: false, error: 'missing_ids' });
           return;
         }
@@ -1903,20 +1974,12 @@ export function createGatewayHttpApi(deps: GatewayHttpApiDeps): {
         (parts[1] === 'bots' || parts[1] === 'squads') &&
         parts[3] === 'abort';
       if (isAbort) {
-        const id = parts[2] || '';
-        if (parts[1] === 'bots') {
-          const bot = deps.ctx.storage.listBots().find((b) => b.id === id);
-          if (!bot) {
-            sendJson(res, 404, { ok: false, error: 'bot_not_found' });
-            return;
-          }
-        } else {
-          const squad = deps.ctx.storage.listSquads().find((s) => s.id === id);
-          if (!squad) {
-            sendJson(res, 404, { ok: false, error: 'squad_not_found' });
-            return;
-          }
+        const owner = resolveHttpOwnerId(deps.ctx.storage, httpOwnerKind(parts[1]), parts[2] || '');
+        if (!owner.ok) {
+          sendJson(res, owner.status, { ok: false, error: owner.error });
+          return;
         }
+        const id = owner.id;
         abortChatOwner(deps.ctx, id);
         sendJson(res, 200, { ok: true, sessionId: id });
         return;

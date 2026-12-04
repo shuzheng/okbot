@@ -130,4 +130,89 @@ assert.match(bNestedAfter[2]!.content, /消息来自/);
 assert.equal(bNestedAfter[2]!.meshExchange!.peerBotId, 'bot_c');
 assert.equal(session('bot_c')[0]!.meshExchange!.reply, '现在是下午三点');
 
+// Old cold-restore path: reply arrives with a new exchangeId. Pair the latest
+// unanswered ask for that peer instead of leaving the chip blank and appending
+// an orphan 「消息来自」 under the new id.
+{
+  const warns: unknown[][] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warns.push(args);
+  };
+  try {
+    await handler({
+      kind: 'ask',
+      exchangeId: 'mesh_old_answered',
+      peerBotId: 'bot_y',
+      peerName: 'Y助手',
+      callerBotId: 'bot_x',
+      callerName: 'X助手',
+      content: 'first task',
+    });
+    await handler({
+      kind: 'reply',
+      exchangeId: 'mesh_old_answered',
+      peerBotId: 'bot_y',
+      peerName: 'Y助手',
+      callerBotId: 'bot_x',
+      callerName: 'X助手',
+      content: 'first reply',
+    });
+    await handler({
+      kind: 'ask',
+      exchangeId: 'mesh_unanswered',
+      peerBotId: 'bot_y',
+      peerName: 'Y助手',
+      callerBotId: 'bot_x',
+      callerName: 'X助手',
+      content: 'second task',
+    });
+    warns.length = 0;
+
+    await handler({
+      kind: 'reply',
+      exchangeId: 'mesh_new_after_crash',
+      peerBotId: 'bot_y',
+      peerName: 'Y助手',
+      callerBotId: 'bot_x',
+      callerName: 'X助手',
+      content: 'second reply',
+    });
+
+    const xRows = session('bot_x');
+    const sentAnswered = xRows.find(
+      (m) => m.meshExchange?.exchangeId === 'mesh_old_answered' && m.meshExchange.direction === 'sent',
+    );
+    const sentUnanswered = xRows.find(
+      (m) => m.meshExchange?.exchangeId === 'mesh_unanswered' && m.meshExchange.direction === 'sent',
+    );
+    const inboundFromPeer = xRows.filter(
+      (m) => m.meshExchange?.direction === 'received' && m.meshExchange.peerBotId === 'bot_y',
+    );
+    assert.equal(sentAnswered?.meshExchange?.reply, 'first reply');
+    assert.equal(sentUnanswered?.meshExchange?.reply, 'second reply');
+    assert.ok(sentUnanswered?.meshExchange?.replyAt);
+    assert.equal(
+      inboundFromPeer.some((m) => m.meshExchange?.exchangeId === 'mesh_new_after_crash'),
+      false,
+      'must not append an orphan 消息来自 under the new id',
+    );
+    const fallbackInbound = inboundFromPeer.find((m) => m.meshExchange?.exchangeId === 'mesh_unanswered');
+    assert.ok(fallbackInbound);
+    assert.match(fallbackInbound!.content, /消息来自/);
+    assert.equal(fallbackInbound!.meshExchange!.ask, 'second task');
+    assert.equal(fallbackInbound!.meshExchange!.reply, 'second reply');
+
+    const yInbound = session('bot_y').find(
+      (m) => m.meshExchange?.exchangeId === 'mesh_unanswered' && m.meshExchange.direction === 'received',
+    );
+    assert.equal(yInbound?.meshExchange?.reply, 'second reply');
+
+    assert.equal(warns.length, 1);
+    assert.match(String(warns[0]![0]), /falling back to latest unanswered ask/);
+  } finally {
+    console.warn = originalWarn;
+  }
+}
+
 console.log('meshExchangeHandler.test.ts: ok');

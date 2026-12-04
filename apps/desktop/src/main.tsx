@@ -6,6 +6,8 @@ import { App } from './App';
 import './styles/app.css';
 import { installWindowResizeGate } from './utils/windowResizeGate';
 installWindowResizeGate();
+import { installTrayAvatarRenderer } from './trayAvatarRender';
+installTrayAvatarRenderer();
 
 // Early platform hint for CSS / chrome (Windows frameless controls).
 void window.okbot.getAppInfo().then((info) => {

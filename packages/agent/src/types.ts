@@ -84,7 +84,7 @@ export interface ToolApprovalRequest {
    * Squad only: the call came from a member run inside `ask_*`. Then
    * `serializedRunState` is the member's run, and a cold resume rebuilds that member.
    */
-  squadMember?: { botId: string; toolName: string; task: string };
+  squadMember?: { botId: string; toolName: string; task: string; exchangeId?: string };
 }
 
 export interface ToolApprovalDecision {

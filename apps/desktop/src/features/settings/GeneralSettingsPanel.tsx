@@ -13,14 +13,12 @@ import { t, type UiLang } from '../../i18n';
 export function GeneralSettingsPanel({
   lang,
   closeAction,
-  developerMode,
   hardwareAcceleration,
   language,
   micOptions,
   microphoneId,
   notifications,
   setCloseAction,
-  setDeveloperMode,
   setHardwareAcceleration,
   setLanguage,
   setMicrophoneId,
@@ -40,14 +38,12 @@ export function GeneralSettingsPanel({
   gatewayClient: boolean;
   lang: UiLang;
   closeAction: any;
-  developerMode: any;
   hardwareAcceleration: any;
   language: any;
   micOptions: any;
   microphoneId: any;
   notifications: any;
   setCloseAction: React.Dispatch<React.SetStateAction<any>>;
-  setDeveloperMode: React.Dispatch<React.SetStateAction<any>>;
   setHardwareAcceleration: React.Dispatch<React.SetStateAction<any>>;
   setLanguage: React.Dispatch<React.SetStateAction<any>>;
   setMicrophoneId: React.Dispatch<React.SetStateAction<any>>;
@@ -209,24 +205,6 @@ export function GeneralSettingsPanel({
       {needsHwRestart ? (
         <div className="settings-restart-hint">{t(lang, 'hardwareRestart')}</div>
       ) : null}
-
-
-      <div className="settings-section-label" style={{ marginTop: 16 }} data-settings-id="advanced">
-        {t(lang, 'advanced')}
-      </div>
-      <div className="settings-card">
-        <div className="settings-row" data-settings-id="developerMode">
-          <span className="settings-row-label">
-            <span className="settings-row-label-text">{t(lang, 'developerMode')}</span>
-            <SettingsHelpTip text={t(lang, 'developerModeHint')} />
-          </span>
-          <SettingsToggle
-            checked={developerMode}
-            onChange={() => setDeveloperMode((v: any) => !v)}
-          />
-        </div>
-      </div>
-
     </div>
   );
 }

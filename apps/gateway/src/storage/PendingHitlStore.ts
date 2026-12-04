@@ -75,6 +75,9 @@ export class PendingHitlStore {
               botId: data.squadMember.botId,
               toolName: String(data.squadMember.toolName || ''),
               task: String(data.squadMember.task || ''),
+              ...(typeof data.squadMember.exchangeId === 'string' && data.squadMember.exchangeId.trim()
+                ? { exchangeId: data.squadMember.exchangeId.trim() }
+                : {}),
             },
           }
         : {}),

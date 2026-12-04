@@ -360,6 +360,7 @@ export async function startSquadTurn(
             try {
               ctx.storage.saveRunCheckpoint(squad.id, {
                 kind: 'squad',
+                agent: 'captain',
                 runId: turnRunId,
                 messageId: assistantId,
                 serializedRunState,

@@ -47,6 +47,7 @@ import {
 } from './turnContext';
 import type { RunCheckpointRecord } from '../../storage/types';
 import { ensureColdResumeCheckpointKeptForTransient } from './coldResumeCheckpointKeep';
+import { refuseMemberSquadCheckpoint } from './squadCheckpointGuard';
 
 
 /**
@@ -482,6 +483,11 @@ export async function resumeSquadFromCheckpoint(
   if (ctx.storage.listPendingHitl(disk.ownerId).length > 0) {
     return { ok: true, skipped: 'pending_hitl_takes_precedence' };
   }
+  const memberCkpt = refuseMemberSquadCheckpoint(disk);
+  if (memberCkpt) {
+    // Keep the file: consume-once would destroy the only remaining blob.
+    return { ok: false, error: memberCkpt.error, skipped: memberCkpt.skipped };
+  }
   const squad = ctx.storage.listSquads().find((q) => q.id === disk.ownerId);
   if (!squad) {
     ctx.storage.clearRunCheckpoint(disk.ownerId);
@@ -637,6 +643,7 @@ export async function resumeSquadFromCheckpoint(
         try {
           ctx.storage.saveRunCheckpoint(squad.id, {
             kind: 'squad',
+            agent: 'captain',
             runId: resumeRunId,
             messageId: assistantId,
             serializedRunState,

@@ -1002,6 +1002,8 @@ function createWindow() {
 
   win.webContents.once('did-finish-load', () => {
     flushPendingShellNavigate(win);
+    // Renderer can now rasterize session avatars for tray menu icons.
+    scheduleRefreshAppTray();
   });
   void loadRenderer(win);
 

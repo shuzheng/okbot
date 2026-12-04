@@ -7,7 +7,9 @@ import { listTrayIconCandidates, pickTrayIconPath, trayResourcesDir } from './ap
 import {
   buildTrayMenuTemplate,
   collectTraySessions,
+  trayAvatarCacheKey,
   trayDisplayEmoji,
+  traySessionFallbackLabel,
   traySessionLabel,
   type AppTrayCallbacks,
 } from './appTrayMenu';
@@ -37,14 +39,15 @@ if (fs.existsSync(path.join(repoRes, 'trayTemplate.png'))) {
 
 
 {
-  // 立体头像 (bot-avatar): tray always shows 👤, not the bot's custom emoji.
+  // 立体头像 (bot-avatar): menu label is the name; icon carries the 3D head.
+  // Text fallback must not use a generic 👤 stand-in.
   assert.equal(
     trayDisplayEmoji({ kind: 'bot', emoji: '🧠', avatarKind: 'bot-avatar' }),
-    '👤',
+    '',
   );
   assert.equal(
     trayDisplayEmoji({ kind: 'bot', emoji: '', avatarKind: 'bot-avatar' }),
-    '👤',
+    '',
   );
   assert.equal(
     trayDisplayEmoji({ kind: 'bot', emoji: '✍️', avatarKind: 'emoji' }),
@@ -55,7 +58,9 @@ if (fs.existsSync(path.join(repoRes, 'trayTemplate.png'))) {
       id: 'bot_3d',
       name: '诸葛',
       emoji: '🧠',
+      color: '#4F46E5',
       avatarKind: 'bot-avatar',
+      botAvatarType: 'cat',
       updatedAt: '2026-01-05T00:00:00.000Z',
     },
   ];
@@ -65,18 +70,31 @@ if (fs.existsSync(path.join(repoRes, 'trayTemplate.png'))) {
     pinnedOwnerIds: [],
     recentLimit: 10,
   });
-  assert.equal(recent[0]?.emoji, '👤');
-  assert.equal(traySessionLabel(recent[0]!), '👤 诸葛');
+  assert.equal(recent[0]?.avatar?.kind, 'bot');
+  assert.equal(recent[0]?.avatar && recent[0].avatar.kind === 'bot' && recent[0].avatar.avatarKind, 'bot-avatar');
+  assert.equal(recent[0]?.avatar && recent[0].avatar.kind === 'bot' && recent[0].avatar.botAvatarType, 'cat');
+  assert.equal(recent[0]?.avatar && recent[0].avatar.kind === 'bot' && recent[0].avatar.color, '#4F46E5');
+  assert.equal(traySessionLabel(recent[0]!), '诸葛');
+  assert.equal(traySessionFallbackLabel(recent[0]!), '诸葛');
+  assert.equal(
+    trayAvatarCacheKey(recent[0]!.avatar!),
+    'bot:bot-avatar:cat:#4F46E5:🧠',
+  );
 }
 
 {
   const bots = [
-    { id: 'bot_a', name: '翻译助手', emoji: '🈯️', updatedAt: '2026-01-03T00:00:00.000Z' },
-    { id: 'bot_b', name: '写手', emoji: '✍️', updatedAt: '2026-01-02T00:00:00.000Z' },
-    { id: 'bot_c', name: '旧的', emoji: '🤖', updatedAt: '2026-01-01T00:00:00.000Z' },
+    { id: 'bot_a', name: '翻译助手', emoji: '🈯️', avatarKind: 'emoji', updatedAt: '2026-01-03T00:00:00.000Z' },
+    { id: 'bot_b', name: '写手', emoji: '✍️', avatarKind: 'emoji', updatedAt: '2026-01-02T00:00:00.000Z' },
+    { id: 'bot_c', name: '旧的', emoji: '🤖', avatarKind: 'emoji', updatedAt: '2026-01-01T00:00:00.000Z' },
   ];
   const squads = [
-    { id: 'squad_1', name: '产品小队', updatedAt: '2026-01-04T00:00:00.000Z' },
+    {
+      id: 'squad_1',
+      name: '产品小队',
+      updatedAt: '2026-01-04T00:00:00.000Z',
+      members: [{ botId: 'bot_a' }, { botId: 'bot_c' }],
+    },
   ];
   const { pinned, recent } = collectTraySessions({
     bots,
@@ -90,12 +108,23 @@ if (fs.existsSync(path.join(repoRes, 'trayTemplate.png'))) {
     ['bot_b', 'squad_1'],
   );
   assert.equal(pinned[1]?.emoji, '👥');
+  assert.equal(pinned[1]?.avatar?.kind, 'squad');
+  assert.equal(pinned[1]?.avatar && pinned[1].avatar.kind === 'squad' && pinned[1].avatar.members.length, 2);
+  assert.equal(
+    pinned[1]?.avatar && pinned[1].avatar.kind === 'squad' && pinned[1].avatar.members[0]?.emoji,
+    '🈯️',
+  );
   // recent excludes pinned; newest first
   assert.deepEqual(
     recent.map((r) => r.id),
     ['bot_a', 'bot_c'],
   );
-  assert.equal(traySessionLabel(pinned[0]!), '✍️ 写手');
+  assert.equal(traySessionLabel(pinned[0]!), '写手');
+  assert.equal(traySessionFallbackLabel(pinned[0]!), '✍️ 写手');
+  assert.notEqual(
+    trayAvatarCacheKey({ kind: 'bot', avatarKind: 'emoji', emoji: '✍️', color: '#111111' }),
+    trayAvatarCacheKey({ kind: 'bot', avatarKind: 'emoji', emoji: '✍️', color: '' }),
+  );
 }
 
 {
@@ -153,11 +182,13 @@ if (fs.existsSync(path.join(repoRes, 'trayTemplate.png'))) {
   assert.equal(tmpl[4]?.type, 'separator');
   assert.equal(tmpl[5]?.label, '置顶');
   assert.equal(tmpl[5]?.enabled, false);
-  assert.equal(tmpl[6]?.label, '📌 钉住');
+  assert.equal(tmpl[6]?.label, '钉住');
+  assert.deepEqual(tmpl[6]?.iconSpec, { kind: 'bot', avatarKind: 'emoji', emoji: '📌', color: '' });
   assert.equal(tmpl[7]?.type, 'separator');
   assert.equal(tmpl[8]?.label, '最近会话');
   assert.equal(tmpl[8]?.enabled, false);
-  assert.equal(tmpl[9]?.label, '🕒 最近');
+  assert.equal(tmpl[9]?.label, '最近');
+  assert.equal(tmpl[9]?.iconSpec?.kind, 'bot');
   assert.equal(tmpl[10]?.type, 'separator');
   assert.equal(tmpl[11]?.label, '设置');
   assert.equal(tmpl[12]?.type, 'separator');

@@ -49,6 +49,18 @@ import { wrapToolExecute, type ToolRunBudget } from './toolRunBudget.js';
 import { assertModel } from './model.js';
 import type { HitlLoopHooks, RunChatResult, ToolApprovalDecision } from './types.js';
 
+/**
+ * Member ask_* / member HITL must not share the host checkpoint callbacks.
+ * Those persist RunState as kind: 'squad' and are only valid for the captain.
+ * Member approvals already resume via pending-hitl + squadMember.
+ */
+export function omitHostSquadCheckpoint<T extends HitlLoopHooks>(
+  hooks: T,
+): Omit<T, 'onRunCheckpoint' | 'registerCheckpointFlush'> {
+  const { onRunCheckpoint: _dropCheckpoint, registerCheckpointFlush: _dropFlush, ...rest } = hooks;
+  return rest;
+}
+
 export interface SquadMemberAgentSpec {
   botId: string;
   name: string;
@@ -365,6 +377,7 @@ async function prepareSquadRunInput<T extends RunSquadChatInput>(
 }
 
 function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) {
+  // Captain-only box: member ask_* / HITL must not note or emit into this.
   const checkpointBox = createRunCheckpointBox();
   wireRunCheckpointFlush(input, checkpointBox);
   const toolPrefs = input.tools ?? DEFAULT_TOOL_PREFERENCES;
@@ -465,14 +478,14 @@ function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) 
       typeof streamedIn === 'string'
         ? streamedIn
         : await consumeAgentTextStream(result, undefined, input.signal);
-    noteRunCheckpointState(checkpointBox, result.state);
+    // Member RunState must not enter the captain box or onRunCheckpoint (kind: 'squad').
     const out = await runHitlStreamLoop(
       built.agent,
       built.runner,
       built.runOpts,
       result,
       streamed,
-      {
+      omitHostSquadCheckpoint({
         signal: input.signal,
         onDelta: undefined,
         toolRunBudget: input.toolRunBudget,
@@ -480,17 +493,15 @@ function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) 
         onModelTurnEnd: input.onModelTurnEnd,
         onApprovalWaitStart: input.onApprovalWaitStart,
         onApprovalWaitEnd: input.onApprovalWaitEnd,
-        onRunCheckpoint: input.onRunCheckpoint,
-        // Shared box already wired on input — do not re-register (would replace captain flush).
         onToolApprovalRequest: (req) =>
           input.onToolApprovalRequest({
             ...req,
             squadMember: { botId: member.botId, toolName, task: taskText },
           }),
         onToolResult: input.onToolResult,
-      },
+      }),
       null,
-      checkpointBox,
+      createRunCheckpointBox(),
     );
     const reply = out.content?.trim() || '（成员未返回内容）';
     const usage = out.usage ?? emptyTokenUsage();
@@ -533,7 +544,6 @@ function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) 
               taskText,
               built.runOpts,
             )) as AgentRunStreamResult;
-            noteRunCheckpointState(checkpointBox, result.state);
             const streamed = await consumeAgentTextStream(result, undefined, input.signal);
             return { result, streamed };
           });
@@ -712,7 +722,6 @@ export async function resumeSquadChatAfterHitl(
     applyResumeDecision(state, ready);
     const first = await runModelSegment(ready, async () => {
       const result = (await built.runner.run(built.agent, state, built.runOpts)) as AgentRunStreamResult;
-      noteRunCheckpointState(rt.checkpointBox, result.state);
       const streamed = await consumeAgentTextStream(result, undefined, ready.signal);
       return { result, streamed };
     });
@@ -769,7 +778,9 @@ export type ResumeSquadChatFromCheckpointInput = RunSquadChatInput & {
 /**
  * Cold / Watchdog resume from a mid-run captain checkpoint (no HITL decision).
  * Restores captain RunState and continues the HITL loop (may hit interruptions).
- * Member-only checkpoints without a captain state are not supported here.
+ * Member-only checkpoints without a captain state are not supported here;
+ * the host refuses agent:'member' blobs before consume-once and does not
+ * fromString them onto the captain Agent.
  */
 export async function resumeSquadChatFromCheckpoint(
   input: ResumeSquadChatFromCheckpointInput,

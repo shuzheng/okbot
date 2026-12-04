@@ -4,6 +4,7 @@ import {
   formatPeerRosterSection,
   resolveMeshPeer,
   buildMeshCalleeInstructions,
+  resolveMeshResumeExchangeId,
   MESH_ASK_TOOL_NAME,
   MESH_USER_FACING_REPLY_RULE,
 } from './mesh.js';
@@ -113,5 +114,39 @@ const peers = [
 }
 
 assert.equal(MESH_ASK_TOOL_NAME, 'ask_assistant');
+
+{
+  const warns: unknown[][] = [];
+  const originalWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warns.push(args);
+  };
+  try {
+    const persisted = resolveMeshResumeExchangeId({
+      persistedExchangeId: 'mesh_live',
+      unansweredAskExchangeId: 'mesh_old',
+    });
+    assert.equal(persisted.exchangeId, 'mesh_live');
+    assert.equal(persisted.source, 'persisted');
+    assert.equal(warns.length, 0);
+
+    const fallback = resolveMeshResumeExchangeId({
+      unansweredAskExchangeId: 'mesh_old',
+    });
+    assert.equal(fallback.exchangeId, 'mesh_old');
+    assert.equal(fallback.source, 'unanswered-ask');
+    assert.equal(warns.length, 1);
+    assert.match(String(warns[0]![0]), /falling back to latest unanswered ask/);
+
+    const generated = resolveMeshResumeExchangeId({});
+    assert.equal(generated.source, 'generated');
+    assert.match(generated.exchangeId, /^mesh_/);
+    assert.notEqual(generated.exchangeId, 'mesh_old');
+    assert.equal(warns.length, 2);
+    assert.match(String(warns[1]![0]), /no unanswered ask to match/);
+  } finally {
+    console.warn = originalWarn;
+  }
+}
 
 console.log('mesh.test.ts: ok');

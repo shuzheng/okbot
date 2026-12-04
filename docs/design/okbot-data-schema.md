@@ -520,6 +520,7 @@ At most one latest mid-run SDK checkpoint per owner. Absent when idle. See [`run
   v: 1;
   ownerId: string;
   kind: 'bot' | 'squad';
+  agent?: 'captain' | 'member'; // squad only: which Agent produced serializedRunState. Missing (pre-tag records) is treated as captain. A member-tagged blob is not loaded with the captain Agent; resume keeps the file.
   runId: string;
   messageId: string;
   serializedRunState: string;   // opaque SDK blob — treat as secret-ish
@@ -546,11 +547,13 @@ One JSON file per outstanding tool approval: `pending-hitl/<requestId>.json`.
   serializedRunState: string;
   computerId?: string;
   userText?: string;
-  squadMember?: { botId: string; toolName: string; task: string };
+  squadMember?: { botId: string; toolName: string; task: string; exchangeId?: string };
   turnId?: string;
   createdAt: string;
 }
 ```
+
+On squad member HITL, `exchangeId` is the `ask_assistant` mesh exchange id, reused when emitting the cold-restore reply. Records without it fall back to that peer's latest unanswered ask.
 
 Legacy `pending-hitl.json` (single object or array) is still read if present.
 

@@ -1208,14 +1208,12 @@ export function SettingsModal({
                 needsHwRestart={needsHwRestart}
                 lang={lang}
                 closeAction={closeAction}
-                developerMode={developerMode}
                 hardwareAcceleration={hardwareAcceleration}
                 language={language}
                 micOptions={micOptions}
                 microphoneId={microphoneId}
                 notifications={notifications}
                 setCloseAction={setCloseAction}
-                setDeveloperMode={setDeveloperMode}
                 setHardwareAcceleration={setHardwareAcceleration}
                 setLanguage={setLanguage}
                 setMicrophoneId={setMicrophoneId}

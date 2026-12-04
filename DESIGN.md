@@ -138,7 +138,7 @@ gatewayHttpApi          网关 HTTP。不是独立服务
 
 ### 设置所有权（客户端 vs 网关）
 
-- **客户端设置**（主题、语言、半透明、关窗行为、通知、硬件加速、自动更新、侧栏放大、麦克风、高级/开发者模式、窗口位置、网关列表等）：Electron 写在 `~/.okbot/client.json`（`window` / `gateways` 字段分别嵌套原 `window.json` / `gateways.json`）。浏览器 Web UI 用 `localStorage`（`okbot.clientSettings`）。切换网关时客户端半边不变。
+- **客户端设置**（主题、语言、半透明、关窗行为、通知、硬件加速、自动更新、侧栏放大、麦克风、开发者模式、窗口位置、网关列表等）：Electron 写在 `~/.okbot/client.json`（`window` / `gateways` 字段分别嵌套原 `window.json` / `gateways.json`）。浏览器 Web UI 用 `localStorage`（`okbot.clientSettings`）。切换网关时客户端半边不变。
 - **网关设置**（时区、模型、工具、安全、压缩、指令、记忆、维护、小队、mesh、gatewayHttpApi、computers、审批、置顶/隐藏/分组、MCP、web、助手市场等）：每台网关主机自己的 `~/.okbot/server.json`。附着远程时从该主机 bootstrap/HTTP 加载；不要把客户端壳层写进远程 `server.json`。
 - UI `getSettings()` 返回**合并视图**（客户端覆盖 + 当前网关）；`saveSettings` 按键拆开写入。升级时若旧的合并设置仍含客户端键，会剥到 `client.json` 并重写网关文件。
 - 网关写入（`resolveGatewaySettingsWrite`）忽略客户端壳层键（不应用、不报错）；权限仅超管 vs 用户，无键级白名单。

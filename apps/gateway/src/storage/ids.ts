@@ -75,6 +75,7 @@ export function assertSafeOwnerSegment(raw: string): string {
   const id = (raw || '').trim();
   if (!id) throw new Error('缺少 id');
   if (
+    id === '.' ||
     id.includes('..') ||
     id.includes('/') ||
     id.includes('\\') ||

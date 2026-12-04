@@ -55,7 +55,7 @@ export type PendingHitlRecord = {
    * Squad only: the approval came from a member run inside `ask_*`.
    * `serializedRunState` is then the member's run, not the captain's.
    */
-  squadMember?: { botId: string; toolName: string; task: string };
+  squadMember?: { botId: string; toolName: string; task: string; exchangeId?: string };
   /** Squad only: stable id of the user turn (bubble ids rotate between captain segments). */
   turnId?: string;
   createdAt: string;
@@ -69,6 +69,12 @@ export type RunCheckpointRecord = {
   ownerId: string;
   /** bot = 1:1; squad = captain run (Watchdog / cold resume). */
   kind: 'bot' | 'squad';
+  /**
+   * Squad only: which Agent produced serializedRunState.
+   * Missing (pre-tag records) is treated as captain. Member blobs must not be
+   * loaded with the captain Agent; resume keeps the file.
+   */
+  agent?: 'captain' | 'member';
   runId: string;
   messageId: string;
   serializedRunState: string;

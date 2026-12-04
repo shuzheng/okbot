@@ -33,5 +33,6 @@ export function ensureColdResumeCheckpointKeptForTransient(
       ? { userText: disk.userText }
       : {}),
     ...(disk.autoResumeEligible === false ? { autoResumeEligible: false } : {}),
+    ...(disk.agent === 'captain' || disk.agent === 'member' ? { agent: disk.agent } : {}),
   });
 }

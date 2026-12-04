@@ -84,20 +84,21 @@ export class RosterStore {
   }
 
   ensureBotLayout(botId: string): void {
-    this.life.assertOwnerAlive(botId);
-    if (isSquadOwnerId(botId)) {
-      this.ensureSquadLayout(botId);
+    const id = assertSafeOwnerSegment(botId);
+    this.life.assertOwnerAlive(id);
+    if (isSquadOwnerId(id)) {
+      this.ensureSquadLayout(id);
       return;
     }
-    ensureDir(this.deps.botDir(botId));
-    ensureDir(this.deps.botSkillsDir(botId));
-    ensureDir(this.deps.botResourcesDir(botId));
-    const soulPath = this.deps.soulMdPath(botId);
-    const legacyAgentsPath = path.join(this.deps.botDir(botId), 'AGENTS.md');
+    ensureDir(this.deps.botDir(id));
+    ensureDir(this.deps.botSkillsDir(id));
+    ensureDir(this.deps.botResourcesDir(id));
+    const soulPath = this.deps.soulMdPath(id);
+    const legacyAgentsPath = path.join(this.deps.botDir(id), 'AGENTS.md');
     if (!fs.existsSync(soulPath) && !fs.existsSync(legacyAgentsPath)) {
       writeText(soulPath, DEFAULT_SOUL_MD);
     }
-    this.deps.ensureMemoryFile(this.deps.botMemoryPath(botId));
+    this.deps.ensureMemoryFile(this.deps.botMemoryPath(id));
   }
 
 
@@ -107,20 +108,22 @@ export class RosterStore {
   }
 
   ensureSquadLayout(squadId: string): void {
-    this.life.assertOwnerAlive(squadId);
-    ensureDir(this.deps.squadDir(squadId));
-    ensureDir(path.join(this.deps.squadDir(squadId), 'resources'));
-    const sf = this.deps.sessionFile(squadId);
+    const id = assertSafeOwnerSegment(squadId);
+    this.life.assertOwnerAlive(id);
+    ensureDir(this.deps.squadDir(id));
+    ensureDir(path.join(this.deps.squadDir(id), 'resources'));
+    const sf = this.deps.sessionFile(id);
     if (!fs.existsSync(sf)) writeText(sf, '');
   }
 
   /** Bot full layout, or squad session layout. */
   ensureChatLayout(ownerId: string): void {
-    if (isSquadOwnerId(ownerId)) {
-      this.ensureSquadLayout(ownerId);
+    const id = assertSafeOwnerSegment(ownerId);
+    if (isSquadOwnerId(id)) {
+      this.ensureSquadLayout(id);
       return;
     }
-    this.ensureBotLayout(ownerId);
+    this.ensureBotLayout(id);
   }
 
   readSoulMd(botId: string): string {

@@ -1,0 +1,27 @@
+{
+  "version": "0.15.2",
+  "releasedAt": "2026-12-04T00:00:00Z",
+  "forceUpdate": false,
+  "notes": {
+    "en": {
+      "title": "What's new in 0.15.2",
+      "highlights": [
+        "Squad Message sent to / Message from rows stay paired after an approval restore",
+        "Late voice transcripts write back to the original conversation draft",
+        "Squad checkpoints keep only the lead assistant's state",
+        "Stronger checks on local data-directory IDs and note-card previews"
+      ],
+      "bodyMarkdown": "## Fixed\n\n- When a squad teammate is interrupted for an approval and the app is later restored, the session **Message sent to** / **Message from** exchange rows are paired with the original request again.\n- If you switch conversations before voice transcription finishes, the transcript is saved back to the original conversation's draft instead of the current input box.\n- Squad checkpoints keep only the lead assistant's state, so a member's run can no longer overwrite them or be loaded as the lead on restore.\n\n## Security\n\n- Reject path-escaping assistant or squad IDs before creating local data directories.\n- Desktop note-card offscreen previews no longer run scripts from assistant-written HTML or load network resources.\n"
+    },
+    "zh": {
+      "title": "0.15.2 更新内容",
+      "highlights": [
+        "小队「已发消息给 / 消息来自」在审批后冷恢复时能对回原求助",
+        "语音转写完成时文本写回原来的会话草稿",
+        "小队检查点只保留队长状态",
+        "加强对本地资料目录 ID 和笔记预览的约束"
+      ],
+      "bodyMarkdown": "## 修复\n\n- 小队里请其他助手帮忙时，被叫助手若在需审批后冷恢复，会话里的「已发消息给 / 消息来自」能对回原来的那条求助\n- 语音转写完成时如果已经切到别的会话，识别文本会写回原来的会话草稿，不会进当前输入框\n- 小队检查点只保留队长状态，不会再被队员运行状态覆盖，恢复时也不会按错身份加载\n\n## 安全\n\n- 拒绝用路径逃逸的助手或小队 ID 创建本地资料目录\n- 桌面笔记卡片的离屏预览不再执行助手写入的脚本，也不再加载网络资源\n"
+    }
+  }
+}

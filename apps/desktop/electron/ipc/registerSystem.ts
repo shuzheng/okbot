@@ -1,4 +1,4 @@
-import { BrowserWindow, clipboard, dialog, ipcMain, shell, systemPreferences, app } from 'electron';
+import { BrowserWindow, clipboard, dialog, ipcMain, shell, systemPreferences, app, session } from 'electron';
 import { claimNotify } from '@okbot/gateway';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -16,6 +16,13 @@ import {
   installUpdate,
   markWhatsNewSeen,
 } from '../updater';
+import {
+  NOTE_HTML_PREVIEW_PARTITION,
+  NOTE_HTML_PREVIEW_WEB_PREFERENCES,
+  applyNoteHtmlPreviewCspMeta,
+  hardenNoteHtmlPreviewWindow,
+  installNoteHtmlPreviewSessionGuards,
+} from '../noteHtmlPreviewCapture';
 
 let windowControlsRegistered = false;
 
@@ -435,18 +442,16 @@ export function registerSystemIpc(ctx: IpcContext): void {
       const height = Math.min(Math.max(Number(payload?.height) || 900, 240), 1600);
       let win: BrowserWindow | null = null;
       try {
+        const previewSession = session.fromPartition(NOTE_HTML_PREVIEW_PARTITION, { cache: false });
+        installNoteHtmlPreviewSessionGuards(previewSession);
         win = new BrowserWindow({
           show: false,
           width,
           height,
-          webPreferences: {
-            offscreen: true,
-            sandbox: true,
-            contextIsolation: true,
-            nodeIntegration: false,
-          },
+          webPreferences: { ...NOTE_HTML_PREVIEW_WEB_PREFERENCES },
         });
-        const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+        hardenNoteHtmlPreviewWindow(win);
+        const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(applyNoteHtmlPreviewCspMeta(html))}`;
         await win.loadURL(dataUrl);
         // Brief settle for layout/fonts (no continuous refresh).
         await new Promise((r) => setTimeout(r, 120));

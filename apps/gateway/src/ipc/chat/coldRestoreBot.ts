@@ -25,7 +25,7 @@ import {
 } from '../ownerRuns';
 import { createApprovalWaiter, releaseRunApprovals } from '../approvalWaiter';
 import { mcpToolsForRun } from '../../mcpRuntime';
-import { buildMeshPeerSpecs, computerRouteFor, createMeshExchangeHandler, skillLookupFor } from '../chatTurnHelpers';
+import { buildMeshPeerSpecs, computerRouteFor, createMeshExchangeHandler, findLatestUnansweredMeshAsk, skillLookupFor } from '../chatTurnHelpers';
 import { historySearchForOwner } from '../historySearchTool';
 import { scheduleManageForOwner } from '../scheduleTool';
 import { memoryManageForBot } from '../memoryTool';
@@ -144,11 +144,23 @@ export async function resumeBotAfterRestart(
             name: p.name,
             description: p.description,
           }));
+          const persistedExchangeId =
+            typeof tag.exchangeId === 'string' && tag.exchangeId.trim()
+              ? tag.exchangeId.trim()
+              : undefined;
+          const unansweredAskExchangeId = persistedExchangeId
+            ? undefined
+            : findLatestUnansweredMeshAsk(ctx.storage.getMessages(bot.id), {
+                peerBotId: tag.botId,
+                callerBotId: bot.id,
+              })?.meshExchange?.exchangeId;
           const calleeOut = await resumeMeshCalleeAfterHitl({
             peer,
             task: tag.task || '',
             callerBotId: bot.id,
             callerName: bot.name,
+            ...(persistedExchangeId ? { exchangeId: persistedExchangeId } : {}),
+            ...(unansweredAskExchangeId ? { unansweredAskExchangeId } : {}),
             peers: meshPeers,
             mesh: { depth: 0, stack: [bot.id] },
             model: modelConfig,

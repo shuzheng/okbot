@@ -236,16 +236,28 @@ export class FileStorage {
 
   // ── paths / layout (shared) ─────────────────────────────────
 
+  /** Owner directory under dataRoot; rejects path-escape ids such as `..`. */
+  private resolveOwnerDir(ownerId: string): string {
+    const id = assertSafeOwnerSegment(ownerId);
+    const root = path.resolve(this.dataRoot);
+    const dir = path.resolve(root, id);
+    const prefix = root.endsWith(path.sep) ? root : `${root}${path.sep}`;
+    if (dir === root || !dir.startsWith(prefix)) {
+      throw new Error(`非法 id：${id}`);
+    }
+    return dir;
+  }
+
   private botDir(botId: string): string {
-    return path.join(this.dataRoot, botId);
+    return this.resolveOwnerDir(botId);
   }
 
   private squadDir(squadId: string): string {
-    return path.join(this.dataRoot, squadId);
+    return this.resolveOwnerDir(squadId);
   }
 
   ownerDir(ownerId: string): string {
-    return path.join(this.dataRoot, ownerId);
+    return this.resolveOwnerDir(ownerId);
   }
 
   private sessionFile(botId: string): string {
