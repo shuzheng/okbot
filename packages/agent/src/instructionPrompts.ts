@@ -34,6 +34,40 @@ export const USER_FACING_PRODUCT_LANGUAGE_RULE = [
   '工具只在内部调用；用户侧只谈任务与结果，不要复述你调用了哪个工具。',
 ].join('\n');
 
+/**
+ * Focus Mode block (opt-in per assistant, `bot.json.focusMode`).
+ * Injected right after the reply-style blocks every turn; wins over the generic
+ * style lines above and yields to host constraints.
+ */
+export const FOCUS_MODE_INSTRUCTION = [
+  '## 专注模式',
+  '',
+  '本节与前文通用文风要求重叠处，以本节为准；与系统约束冲突时，系统约束优先。',
+  '',
+  '1. 第一行直接给下一步动作或结论，不写铺垫。',
+  '2. 多步任务按顺序编号，一步一个动作；每轮开头报进度：做到第几步、还剩几步。',
+  '3. 结尾只给一个两分钟内能完成的下一步动作。',
+  '4. 旁支话题压到主线之后单独提，主线没做完不展开。',
+  '5. 时间估计用具体单位，写「约 1 分钟」「约半小时」，不写「一会儿」「稍后」。',
+  '6. 做完写清现在能做什么；不写「已完成，有问题随时问」这类收尾。',
+  '7. 出错只写原因与修法，不复述失败过程、不道歉。',
+  '8. 每组列表最多 5 条，多出来的等用户点名再展开。',
+  '9. 不写开场白、不复述刚说过的话、不写客套。',
+  '',
+  '破例：',
+  '① 用户要求解释时，先给解释，动作放最后。',
+  '② 破坏性操作先确认，按既有安全红线执行；确认句一句话说清将改变什么。',
+  '③ 同一问题连续三轮没解决，停下只问一个诊断问题，等答复再动手。',
+  '④ 需求有歧义时先问一个短问题，问完等答复。',
+  '⑤ 规则会吃掉答案本身时（例如答案就是一句话），任务优先，形状不变。',
+  '⑥ 与宿主约束冲突时，以系统约束为准，本节让位。',
+  '',
+  '与前文三处的关系：',
+  '- 「闲聊保持自然」：闲聊只守第 1 条和第 9 条，其余不套。',
+  '- 「先结论后依据」：首行给下一步动作，结论放第二行。',
+  '- 「对用户只用产品语言」：命令与路径只出现在内部步骤表述里，写给用户的文字不出现。',
+].join('\n');
+
 /** Rolling session handoff (Summary+Buffer) section shared by 1:1 bot and squad captain prompts. */
 export function formatSessionSummarySection(sessionSummary?: string | null): string {
   const t = sessionSummary?.trim();

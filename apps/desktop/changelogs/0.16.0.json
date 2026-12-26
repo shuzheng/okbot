@@ -1,0 +1,27 @@
+{
+  "version": "0.16.0",
+  "releasedAt": "2026-12-26T00:00:00Z",
+  "forceUpdate": false,
+  "notes": {
+    "en": {
+      "title": "What's new in 0.16.0",
+      "highlights": [
+        "Prefix-cache-friendly prompt layout with ephemeral per-turn context",
+        "Offline memory recheck, conflict demotion, and stable recall ordering",
+        "Sticky session routing header (x-session-id) and thinking-mode tool-loop compatibility",
+        "Per-assistant Focus mode, 3D busy avatar, compressing status, and sidebar layout polish"
+      ],
+      "bodyMarkdown": "## Added\n\n- **Prefix-cache-friendly context layout**: Stable system instructions and conversation history stay at the front of model requests, while per-turn variable context (time, active tasks, recalled memories, and handoff context) is injected as an ephemeral block that is never written to session history—improving prompt-cache hits across turns and multi-step tool loops.\n- **Offline memory recheck & conflict demotion**: Background maintenance periodically rechecks long-term memories against recent sessions and demotes outdated or superseded entries on conflict. Memory recall uses a stable selection order by pinned status, hit count, and recency, and handoff merge blocks append cleanly at the end of handoff documents.\n- **Sticky session routing header**: Outgoing model requests include an `x-session-id` header so compatible gateways and model providers can route turns from the same conversation to warm caches.\n- **Focus mode**: Added an optional **Focus mode** toggle under assistant **Advanced** settings that injects a focus-style brief on every turn—leading with the next action and ending with one concrete action.\n- **Busy status visuals & timing**: The busy status placeholder shows a 3D spinning assistant avatar, displays **Compressing context** during synchronous context compression, and appends elapsed minutes after 1 minute.\n- **Session-list entrance animation**: Added a smooth first-load entrance animation for the sidebar session list.\n\n## Changed\n\n- **Desktop runtime & sidebar layout**: Upgraded the desktop runtime, widened the collapsed sidebar to fit macOS window controls, balanced emoji and assistant avatar visual fill in the sidebar rail, and smoothed sidebar and drawer layout transitions.\n\n## Fixed\n\n- **Thinking-mode reasoning compatibility**: Preserved and backfilled reasoning fields across multi-step tool-calling turns (including with ephemeral per-turn context) so thinking-mode models do not fail mid-turn.\n- **Context compression modal**: Kept the modal title and close button fixed while the summary content scrolls.\n- **Selected session hover**: Hovering the currently selected session in the sidebar no longer drops its selected background highlight.\n- **Note HTML preview typings**: Tightened offscreen note HTML preview capture typings for cleaner builds.\n"
+    },
+    "zh": {
+      "title": "0.16.0 更新内容",
+      "highlights": [
+        "上下文前缀缓存布局优化，本轮会变信息改用不落盘的临时附加上下文",
+        "长期记忆支持离线核对与冲突降级，并采用更稳定的记忆挑选顺序",
+        "请求透传 x-session-id 会话路由头，并修复思考模式工具续轮兼容问题",
+        "新增助手「专注模式」、3D 忙时头像与「正在压缩上下文」状态提示"
+      ],
+      "bodyMarkdown": "## 新增\n\n- **上下文前缀缓存优化**：稳定的系统说明与聊天历史保持在请求前部，时间、进行中任务、召回记忆与交接文档等本轮会变信息改用临时附加上下文注入且不写入会话记录，提升跨轮与多步工具调用的缓存命中率。\n- **记忆离线核对与冲突降级**：后台维护会定期结合近期会话核对长期记忆，发现过时或冲突条目时自动降级；记忆召回改按置顶、命中次数与新旧稳定排序，交接合并块统一追加到文档末尾。\n- **会话路由请求头**：模型请求自动附带 `x-session-id` 请求头，便于兼容网关和模型服务端将同一会话的请求路由到命中缓存的节点。\n- **专注模式**：在助手「高级」设置中新增可选的「专注模式」开关，开启后每轮注入专注式输出要求：先给下一步动作、结尾只留一个动作。\n- **忙时状态与耗时显示**：忙时占位状态展示 3D 旋转助手头像，同步压缩上下文时显示「正在压缩上下文」，超过 1 分钟自动追加已耗时分钟数，中文默认忙时文案更新为「努力工作中」。\n- **会话列表入场动效**：为侧边栏会话列表首次加载增加平滑入场动画。\n\n## 变更\n\n- **桌面运行时与侧边栏布局**：升级桌面运行时，加宽折叠态侧边栏以更好适配 macOS 窗口控制按钮，平衡侧边栏 emoji 与助手头像的视觉占比，并优化侧边栏与抽屉展开/收起动画。\n\n## 修复\n\n- **思考模式工具续轮兼容**：在多步工具调用续轮（含本轮临时附加上下文）中保留并补齐推理字段，避免思考模式模型中途报错。\n- **上下文压缩弹窗滚动**：查看上下文压缩摘要时，弹窗标题和关闭按钮保持固定，仅内容区域滚动。\n- **选中会话悬停样式**：鼠标悬停在侧边栏当前选中的会话上时，不再丢失选中背景高亮。\n- **笔记 HTML 预览类型**：收紧离屏笔记 HTML 预览捕获的类型定义。\n"
+    }
+  }
+}

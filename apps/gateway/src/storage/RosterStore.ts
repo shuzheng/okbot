@@ -246,6 +246,8 @@ export class RosterStore {
       ...(raw.hasUnreadReply === true ? { hasUnreadReply: true as const } : {}),
       useGlobalSkills: raw.useGlobalSkills === true,
       enabledGlobalSkills,
+      // 专注模式: missing / non-boolean → false, so existing configs keep today's behavior.
+      focusMode: raw.focusMode === true,
     };
     const legacyOnlyModelId = Boolean(rawModelId) && !rawProviderId;
     const dropped =
@@ -307,6 +309,7 @@ export class RosterStore {
       ...(config.hasUnreadReply === true ? { hasUnreadReply: true } : {}),
       useGlobalSkills: config.useGlobalSkills === true,
       enabledGlobalSkills,
+      focusMode: config.focusMode === true,
     });
   }
 
@@ -414,6 +417,7 @@ export class RosterStore {
       enabledGlobalSkills: Array.isArray(config.enabledGlobalSkills)
         ? [...config.enabledGlobalSkills]
         : [],
+      focusMode: config.focusMode === true,
     };
   }
 
@@ -529,6 +533,8 @@ export class RosterStore {
       })(),
       useGlobalSkills: false,
       enabledGlobalSkills: [],
+      // New assistants start with 专注模式 on; the create dialog does not expose it.
+      focusMode: true,
     };
     // Layout + bot.json first so a crash never leaves a roster ghost without config.
     this.ensureBotLayout(id);
@@ -557,6 +563,7 @@ export class RosterStore {
         | 'botAvatarType'
         | 'useGlobalSkills'
         | 'enabledGlobalSkills'
+        | 'focusMode'
       >
     >,
   ): Bot {
@@ -612,6 +619,9 @@ export class RosterStore {
     }
     if (patch.useGlobalSkills !== undefined) {
       config.useGlobalSkills = patch.useGlobalSkills === true;
+    }
+    if (patch.focusMode !== undefined) {
+      config.focusMode = patch.focusMode === true;
     }
     if (patch.enabledGlobalSkills !== undefined) {
       config.enabledGlobalSkills = [

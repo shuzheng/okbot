@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 
 const buildDate = new Date().toISOString().slice(0, 10);
@@ -9,8 +9,8 @@ export default defineConfig({
     define: {
       __OKBOT_BUILD_DATE__: JSON.stringify(buildDate),
     },
-    plugins: [externalizeDepsPlugin({ exclude: ['@okbot/shared', '@okbot/agent', '@okbot/gateway'] })],
     build: {
+      externalizeDeps: { exclude: ['@okbot/shared', '@okbot/agent', '@okbot/gateway'] },
       rollupOptions: {
         // ws optional native deps — must stay external or Electron load fails
         external: ['bufferutil', 'utf-8-validate'],
@@ -21,8 +21,8 @@ export default defineConfig({
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     build: {
+      externalizeDeps: true,
       rollupOptions: {
         input: {
           index: resolve('electron/preload.ts'),

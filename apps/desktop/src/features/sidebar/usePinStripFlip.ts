@@ -6,6 +6,10 @@ import {
   type RefObject,
 } from 'react';
 import type { SessionItem } from '../../types';
+import {
+  cancelNonEntranceAnimations,
+  isSessionListEntrancePlaying,
+} from './sessionListEntrance';
 
 const FLIP_MS = 480;
 const FLIP_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
@@ -146,7 +150,7 @@ export function usePinStripFlip(pinnedSessions: SessionItem[]): {
     nodes.forEach((node) => {
       const id = node.dataset.sessionId;
       if (!id) return;
-      node.getAnimations().forEach((a) => a.cancel());
+      cancelNonEntranceAnimations(node);
 
       if (node.classList.contains('is-leaving')) {
         const anim = node.animate(
@@ -169,6 +173,12 @@ export function usePinStripFlip(pinnedSessions: SessionItem[]): {
       nextRects.set(id, { left: rect.left, top: rect.top });
       const prev = prevRects.current.get(id);
       const isEnter = node.dataset.pinPhase === 'enter';
+
+      if (isEnter && isSessionListEntrancePlaying()) {
+        // First-load snowfall owns the pin's entrance; skip the scale pop so the
+        // two transforms don't fight. Record the rect for later FLIP moves.
+        return;
+      }
 
       if (isEnter) {
         node.animate(

@@ -49,7 +49,10 @@ import { noteManageForOwner } from '../noteTool';
 import { libraryWriteGateForOwner } from '../sameTopicArtifactGate';
 import { memoryManageForSquad } from '../memoryTool';
 import {
+  clearAssistantStatusPlaceholder,
+  compressingAssistantStatusText,
   createTurnEmitter,
+  emitAssistantStatusPlaceholder,
   isQuietChatOrigin,
   persistAssistantContent,
   resolveQuoteFields,
@@ -201,8 +204,22 @@ export async function startSquadTurn(
           coveredThroughId: existingSummary?.coveredThroughId,
           newUserText: text,
           signal: controller.signal,
+          ownerId: squad.id,
         });
         const compressForce = mergeCompressForce(topicForce, modelForce);
+        // Squads have no model set_status; reuse the same assistant_status placeholder
+        // channel so a synchronous compression (newTopic / forced / ratio) is visible.
+        const statusHost = { ownerId: squad.id, runId: turnRunId, emit: emitTurn };
+        // Read assistantId lazily: the captain segment can rotate to a new bubble id.
+        const statusLive = {
+          get assistantId() {
+            return assistantId;
+          },
+          assistantMsg,
+        };
+        const hostStatusEnabled = settings.tools?.set_status?.enabled !== false && !isQuiet;
+        const uiLanguage = (ctx.getUiSettings?.() ?? settings).language;
+        let showedCompressingStatus = false;
         guards.trace.beginSystem('compress');
         let sessionSummary: string;
         let summaryState: Awaited<ReturnType<typeof ensureSessionCompressed>>['summaryState'];
@@ -220,6 +237,15 @@ export async function startSquadTurn(
               signal: controller.signal,
               force: compressForce,
               enforceBudget: true,
+              onCompressStart: () => {
+                if (!hostStatusEnabled || controller.signal.aborted) return;
+                showedCompressingStatus = true;
+                emitAssistantStatusPlaceholder(
+                  statusLive,
+                  compressingAssistantStatusText(uiLanguage),
+                  statusHost,
+                );
+              },
             }),
           );
           sessionSummary = compressed.sessionSummary;
@@ -236,7 +262,18 @@ export async function startSquadTurn(
             status: 'error',
             error: compressErr instanceof Error ? compressErr.message : String(compressErr),
           });
+          // An aborted `done` does not clear the placeholder in the UI; clear it here.
+          if (showedCompressingStatus) {
+            showedCompressingStatus = false;
+            clearAssistantStatusPlaceholder(statusLive, statusHost);
+          }
           throw compressErr;
+        }
+        // Compression finished: drop the "compressing" placeholder (squads had none
+        // before) so it never lingers while the captain model runs.
+        if (showedCompressingStatus) {
+          showedCompressingStatus = false;
+          clearAssistantStatusPlaceholder(statusLive, statusHost);
         }
 
         const fileSession = createOkbotFileSession(

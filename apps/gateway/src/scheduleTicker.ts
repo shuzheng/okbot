@@ -14,6 +14,7 @@ import { formatScheduledTurnText } from './storage/schedules';
 import { startChatTurn } from './ipc/registerChat';
 import type { IpcContext } from './ipc/context';
 import { ownerHasRuns } from './ipc/ownerRuns';
+import { startMemoryRecheckTicker } from './memoryRecheck';
 
 const DEFAULT_INTERVAL_MS = 20_000;
 
@@ -64,10 +65,18 @@ export function startScheduleTicker(deps: ScheduleTickerDeps): () => void {
   }, intervalMs);
   timer.unref?.();
 
+  // Low-frequency offline memory recheck rides the same gateway lifecycle
+  // (desktop-owned gateway and okbot serve); it never starts chat turns.
+  const stopMemoryRecheck = startMemoryRecheckTicker({
+    storage: deps.storage,
+    abortControllers: deps.ctx.abortControllers,
+  });
+
   return () => {
     stopped = true;
     if (timer) clearInterval(timer);
     timer = null;
+    stopMemoryRecheck();
   };
 }
 

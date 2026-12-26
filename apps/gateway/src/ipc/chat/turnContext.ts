@@ -620,6 +620,14 @@ export function emitImmediateAssistantStatusPlaceholder(
   return emitAssistantStatusPlaceholder(state, immediateAssistantStatusText(opts.language), host);
 }
 
+/** Host-emitted placeholder while a synchronous context compression blocks the main model. */
+export const COMPRESSING_ASSISTANT_STATUS_ZH = '正在压缩上下文';
+export const COMPRESSING_ASSISTANT_STATUS_EN = 'Compressing context';
+
+export function compressingAssistantStatusText(language: LanguageCode | undefined): string {
+  return language === 'en' ? COMPRESSING_ASSISTANT_STATUS_EN : COMPRESSING_ASSISTANT_STATUS_ZH;
+}
+
 /** Clear the ephemeral placeholder. Not a transcript row; safe at abort / empty done. */
 export function clearAssistantStatusPlaceholder(
   state: LiveAssistantState,

@@ -31,6 +31,11 @@ export type AssistantPackageManifest = {
   soulMd?: string;
   /** Skills shipped with the package (slug → body already in skills/). */
   skills?: Array<{ slug: string; name: string; description: string }>;
+  /**
+   * 专注模式 state at export. Missing on older packages → treated as on at install.
+   * Explicit `false` is respected.
+   */
+  focusMode?: boolean;
   /** ISO timestamp when exported. */
   exportedAt?: string;
 };
@@ -89,9 +94,9 @@ function normalizeAvatar(raw: Record<string, unknown> | null | undefined): Assis
   };
 }
 
-/** Share-package `bot.json` payload (name / description / full avatar; no secrets). */
+/** Share-package `bot.json` payload (name / description / full avatar / 专注模式; no secrets). */
 export function assistantPackageBotJson(pkg: AssistantPackageContents): Record<string, unknown> {
-  const { name, description, avatar } = pkg.manifest;
+  const { name, description, avatar, focusMode } = pkg.manifest;
   return {
     name,
     description,
@@ -99,6 +104,7 @@ export function assistantPackageBotJson(pkg: AssistantPackageContents): Record<s
     emoji: avatar.emoji,
     color: avatar.color,
     ...(avatar.botAvatarType ? { botAvatarType: avatar.botAvatarType } : {}),
+    ...(typeof focusMode === 'boolean' ? { focusMode } : {}),
   };
 }
 
@@ -108,6 +114,8 @@ export function buildAssistantPackage(input: {
   avatar: AssistantPackageAvatar;
   soulMd?: string;
   skills?: BotSkill[];
+  /** 专注模式 state to ship with the package (export / built-in gallery). */
+  focusMode?: boolean;
 }): AssistantPackageContents {
   const skills = (input.skills ?? []).map((s) => ({
     slug: s.slug,
@@ -129,6 +137,7 @@ export function buildAssistantPackage(input: {
     },
     soulMd: (input.soulMd ?? '').trim() || undefined,
     skills: skills.map(({ slug, name, description }) => ({ slug, name, description })),
+    ...(typeof input.focusMode === 'boolean' ? { focusMode: input.focusMode } : {}),
     exportedAt: new Date().toISOString(),
   });
   return {
@@ -173,12 +182,16 @@ export function parseAssistantPackage(raw: {
         ? ((raw as { agentsMd?: string }).agentsMd as string)
         : '';
 
+  // 专注模式: packages without the field install with it on; explicit false is kept.
+  const focusMode = botSrc.focusMode !== false;
+
   return buildAssistantPackage({
     name,
     description,
     avatar,
     soulMd,
     skills,
+    focusMode,
   });
 }
 

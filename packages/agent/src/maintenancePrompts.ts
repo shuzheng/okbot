@@ -45,12 +45,38 @@ export function buildMemoryRefreshSystemPrompt(scopeInstruction?: string): strin
     '禁止只写单词、裸 UI 标签、单独工具名、任务碎屑（如「删除」「定时任务」「设置」「web_search」）。',
     '不要写一次性任务细节、密钥、临时验证码、冗长日志；敏感值请改写为脱敏描述。',
     'tier：默认 candidate（候选，默认不注入提示词，可遗忘）；用户明确要求记住、或极其稳定的身份/偏好 → durable；需要置顶常驻 → pinned=true（同时视为 durable）。',
-    'pin/forget 请用 manage_memory 工具；本抽取接口只负责 upsert 候选/耐久事实。',
+    'pin/forget 请用 manage_memory 工具；本抽取接口负责 upsert 候选/耐久事实，并可把被新说法取代的旧记忆降为候选。',
+    '新旧说法冲突（例如以前「用户偏好中文回复」，后来改成偏好英文）：不要删除旧记忆，也不要用新说法覆盖旧记忆的 replaceId；把新说法作为新条目输出，并在 demote 里列出被取代的旧记忆 id。旧记忆会降为候选并保留在文件里，默认不再注入，之后仍可查到。',
+    '不要降级 pinned 的记忆；pinned 记忆与新说法冲突时保持原样。',
     scopeLine,
     ...MEMORY_EXPIRES_INSTRUCTION_LINES,
     '对照「已有记忆」（标注 tier/hits/pinned）：完全重复或已被覆盖则不要再输出；若需合并成更完整的一条，输出合并后的新条目并带上 replaceId（已有记忆的 id，见 [global/id] / [bot/id]）。',
     '无新内容时输出 {"action":"none"}。',
-    '只输出 JSON，不要围栏：{"action":"none"} 或 {"action":"upsert","entries":[{"scope":"global"|"bot","memory":"...","expires":null,"tier":"candidate"|"durable","pinned":false,"replaceId":"mem_xxx?"}]}',
+    '只输出 JSON，不要围栏：{"action":"none"} 或 {"action":"upsert","entries":[{"scope":"global"|"bot","memory":"...","expires":null,"tier":"candidate"|"durable","pinned":false,"replaceId":"mem_xxx?"}],"demote":[{"scope":"global"|"bot","id":"mem_xxx"}]}',
+    'demote 可省略；只降级、不新增时 entries 可为 []。任何情况下都不要输出删除指令。',
+  ].join('\n');
+}
+
+/**
+ * Low-frequency offline recheck: compare stored memories against a longer
+ * stretch of earlier chat logs (post-turn refresh only sees the last few messages).
+ */
+export function buildMemoryRecheckSystemPrompt(scopeInstruction?: string): string {
+  const scopeLine =
+    (scopeInstruction ?? '').trim() || DEFAULT_MEMORY_SCOPE_INSTRUCTION;
+  return [
+    '你负责离线核对桌面助手已保存的长期记忆，对照较早的聊天记录片段，找出并修正记忆里的问题。',
+    '要处理三类问题：1) 错误记忆：与聊天记录不符 → 用 replaceId 改写成正确内容；2) 过时记忆：后来的对话已经改变了说法 → 更新为最新说法，或把被取代的旧记忆放进 demote；3) 重复记忆：同一事实有多条 → 保留或合并成一条（可用 replaceId），其余重复条目放进 demote。',
+    'demote 表示把该记忆降为候选：它仍保留在文件里，默认不再注入对话，之后仍可查到。绝对不要删除任何记忆，也不要输出删除指令。',
+    '新旧说法冲突时，以时间更晚的用户说法为准；不要降级 pinned 的记忆。',
+    '已标注 superseded 的候选是此前已被降级的旧记忆，除非聊天记录表明它重新成立，否则不要恢复，也不要重复 demote。',
+    '每条 memory 必须是完整、可独立理解的持久事实；不要写一次性任务细节、密钥、临时验证码或聊天摘要。',
+    'tier：默认 candidate；用户明确要求记住、或极其稳定的身份/偏好 → durable。',
+    scopeLine,
+    ...MEMORY_EXPIRES_INSTRUCTION_LINES,
+    '没有需要修正的内容时输出 {"action":"none"}。',
+    '需要修正时只输出 JSON，不要围栏：{"action":"upsert","entries":[{"scope":"global"|"bot","memory":"...","expires":null,"tier":"candidate"|"durable","pinned":false,"replaceId":"mem_xxx?"}],"demote":[{"scope":"global"|"bot","id":"mem_xxx"}]}',
+    'entries 或 demote 可以为空数组，但不能同时为空。',
   ].join('\n');
 }
 

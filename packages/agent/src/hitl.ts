@@ -1,7 +1,7 @@
 import { observeContextProvider } from './contextUsageModel.js';
+import { buildModelSessionId, createAgentsOpenAIProvider } from './createAgentsOpenAIProvider.js';
 import {
   Agent,
-  OpenAIProvider,
   Runner,
   type AgentInputItem,
   type Session,
@@ -19,6 +19,10 @@ import {
   isTransientRunError,
 } from '@okbot/shared';
 import { buildAgentInstructions } from './instructions.js';
+import {
+  buildEphemeralTurnContextText,
+  setSessionEphemeralTail,
+} from './ephemeralTurnContext.js';
 import { shellFsRoutingSection, type ComputerRoute } from './computerSelection.js';
 import { buildTools, resolveImageCapability, type SkillLookup } from './tools.js';
 import { agentGuardrailsFromSecurity } from './guardrails.js';
@@ -157,6 +161,8 @@ export function createAgentAndRunner(input: {
   isDefaultAssistant?: boolean;
   /** New-assistant onboarding guide while onboarding is incomplete. */
   onboardingGuide?: string;
+  /** 专注模式: inject the fixed output-style block right after the reply-style blocks. */
+  focusMode?: boolean;
   model: ResolvedModelConfig;
   tools?: ToolPreferences;
   security?: SecuritySettings;
@@ -211,10 +217,13 @@ export function createAgentAndRunner(input: {
     providerName: input.model.providerName,
   };
   const imageCapable = resolveImageCapability(imageApi) != null;
-  const provider = new OpenAIProvider({
+  const provider = createAgentsOpenAIProvider({
     apiKey: input.model.apiKey,
-    baseURL: input.model.baseURL.replace(/\/$/, ''),
+    baseURL: input.model.baseURL,
     useResponses: input.model.apiFormat === 'responses',
+    // Single-bot chat (and its HITL / checkpoint resumes): one stable key per bot.
+    sessionId: buildModelSessionId(input.ownerId),
+    session: input.session,
   });
   const historyForInstructions = input.session ? [] : (input.history ?? []);
   const meshPeers = input.meshPeers ?? [];
@@ -246,6 +255,10 @@ export function createAgentAndRunner(input: {
       input.taskProgressText,
       input.onboardingGuide,
       input.resumeContextText,
+      input.focusMode === true,
+      // Session owns history: keep system prompt stable; ephemeral via the session-bound model wrapper.
+      // No session (rare): inline ephemeral after history inside instructions.
+      !input.session,
     ),
     model: input.model.model,
     ...(typeof input.model.maxTokens === 'number' && input.model.maxTokens >= 1
@@ -297,6 +310,19 @@ export function buildRunOpts(input: {
   sessionInputCallback?: SessionInputCallback;
   /** Override hardcoded DEFAULT_RUNNER_MAX_TURNS (avoids SDK DEFAULT_MAX_TURNS=10). */
   maxTurns?: number;
+  /** Ephemeral trailing context sources (parts 9–14); only used when session is set. */
+  memoriesText?: string;
+  sessionSummary?: string;
+  hasVisionInput?: boolean;
+  onboardingGuide?: string;
+  resumeContextText?: string;
+  taskProgressText?: string;
+  /** Extra trailing note (e.g. squad cold-resume member replies). */
+  ephemeralExtraTrailing?: string;
+  /** Bot tool preferences; used to gate the unfinished-task sync rule. */
+  tools?: ToolPreferences;
+  /** Explicit override for whether manage_task_progress is enabled. */
+  taskProgressToolEnabled?: boolean;
 }) {
   const runOpts: {
     stream: true;
@@ -315,9 +341,27 @@ export function buildRunOpts(input: {
   };
   if (input.session) {
     runOpts.session = input.session;
+    // Keep the pre-persisted user turn: return the same history array and drop
+    // the runner's duplicate new input. Quote/vision enrichment mutates that
+    // last user item in place. Ephemeral parts 9–14 are not attached here;
+    // the session-bound model wrapper inserts them right after the current
+    // turn's real user message on every request.
     runOpts.sessionInputCallback =
       input.sessionInputCallback ??
       ((history: AgentInputItem[], _newItems: AgentInputItem[]) => history);
+    const ephemeral = buildEphemeralTurnContextText({
+      onboardingGuide: input.onboardingGuide,
+      hasVisionInput: input.hasVisionInput === true,
+      memoriesText: input.memoriesText,
+      sessionSummary: input.sessionSummary,
+      taskProgressText: input.taskProgressText,
+      resumeContextText: input.resumeContextText,
+      extraTrailing: input.ephemeralExtraTrailing,
+      taskProgressToolEnabled:
+        input.taskProgressToolEnabled ??
+        (input.tools ? input.tools.manage_task_progress?.enabled !== false : undefined),
+    });
+    setSessionEphemeralTail(input.session, ephemeral);
   }
   return runOpts;
 }

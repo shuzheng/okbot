@@ -12,6 +12,7 @@ import {
   type SessionSummaryBlock,
 } from '@okbot/shared';
 import {
+  buildModelSessionId,
   compressSessionHistory,
   detectTopicChange,
   ContextWindowExceededError,
@@ -37,6 +38,7 @@ type CompressImpl = (input: {
   signal?: AbortSignal;
   summaryMaxChars?: number;
   sessionRows?: Array<{ id: string; item: Record<string, unknown> }>;
+  sessionId?: string;
 }) => Promise<SessionHistoryCompressResult>;
 
 type TopicDetectImpl = (input: {
@@ -45,6 +47,7 @@ type TopicDetectImpl = (input: {
   recentMessages: ChatMessage[];
   newUserText: string;
   signal?: AbortSignal;
+  sessionId?: string;
 }) => Promise<boolean>;
 
 /**
@@ -63,6 +66,8 @@ export async function resolveTopicCompressForce(input: {
   signal?: AbortSignal;
   /** Test seam. Defaults to detectTopicChange. */
   detect?: TopicDetectImpl;
+  /** Owner (bot/squad) id; when set, the classify call carries x-session-id okbot:<ownerId>. */
+  ownerId?: string;
 }): Promise<SessionCompressForceMode | undefined> {
   const cc = normalizeContextCompression(input.contextCompression);
   if (!cc.autoTopicCompress) return undefined;
@@ -76,6 +81,7 @@ export async function resolveTopicCompressForce(input: {
     recentMessages: liveBuffer,
     newUserText: input.newUserText,
     signal: input.signal,
+    sessionId: buildModelSessionId(input.ownerId),
   });
   return isNew ? 'newTopic' : undefined;
 }
@@ -159,6 +165,13 @@ async function ensureSessionCompressedImpl(input: {
   }) => void | Promise<void>;
   /** Test seam. Defaults to compressSessionHistory. */
   compress?: CompressImpl;
+  /**
+   * Called once, right before this pass starts the summarizer LLM work (auto ratio,
+   * forced, or newTopic). Not called when the pass is a no-op. Hosts use it to show a
+   * "compressing" placeholder while compression blocks the main model turn.
+   * Callback errors are swallowed and never fail compression.
+   */
+  onCompressStart?: (info: { force?: SessionCompressForceMode }) => void;
 }): Promise<{
   sessionSummary: string;
   summaryState: SessionSummary | null;
@@ -205,6 +218,13 @@ async function ensureSessionCompressedImpl(input: {
   const foldedDeltas: ChatMessage[] = [];
 
   if (autoTrigger || forceTrigger) {
+    if (input.onCompressStart) {
+      try {
+        input.onCompressStart({ ...(input.force ? { force: input.force } : {}) });
+      } catch (err) {
+        console.error('[okbot] onCompressStart failed', err);
+      }
+    }
     let keep: number;
     /** Messages we may fold into the summary this pass. */
     let workset: ChatMessage[];
@@ -235,6 +255,7 @@ async function ensureSessionCompressedImpl(input: {
       const merged = await compressFn({
         model: input.model, handoffMode: 'merge', deltaMessages: mergeMessages,
         signal: input.signal, summaryMaxChars: cc.summaryMaxChars,
+        sessionId: buildModelSessionId(input.ownerId),
       });
       if (!merged.summary.trim() || merged.consumedThroughId !== selected.at(-1)!.id) {
         throw new Error('session_merge_incomplete');
@@ -246,7 +267,8 @@ async function ensureSessionCompressedImpl(input: {
         lineage: [...new Set(selected.flatMap((b) => [b.id, ...b.lineage]))],
       };
       const blocks = summaryState.blocks!.filter((b) => !ids.has(b.id));
-      blocks.unshift(block);
+      // Append merged block at the end so earlier handoff prefix stays cache-stable.
+      blocks.push(block);
       summaryState = {
         ...summaryState, blocks, summary: renderHandoffBlocks(blocks),
         archivedBlocks: [...(summaryState.archivedBlocks ?? []), ...selected],
@@ -270,6 +292,7 @@ async function ensureSessionCompressedImpl(input: {
             previousSummary: stagedIncrement?.summary,
             deltaMessages, signal: input.signal, summaryMaxChars: cc.summaryMaxChars,
             sessionRows: input.sessionRows,
+            sessionId: buildModelSessionId(input.ownerId),
           });
           const tipIdx = deltaMessages.findIndex((m) => m.id === compressed.consumedThroughId);
           if (tipIdx < 0 || !compressed.summary.trim()) throw new Error('session_increment_incomplete');

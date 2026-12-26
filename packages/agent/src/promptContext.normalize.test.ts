@@ -62,6 +62,32 @@ const instr = buildAgentInstructions(
   undefined,
   undefined,
   '### 全局记忆\n\n- [1] test',
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  true, // include ephemeral trailing for prompt-context assertions
+);
+const instrStable = buildAgentInstructions(
+  '001',
+  '',
+  [],
+  prefs,
+  undefined,
+  undefined,
+  '### 全局记忆\n\n- [1] test',
+);
+assert(
+  !instrStable.includes('## 记忆'),
+  'buildAgentInstructions: default path keeps memories out of stable system prompt',
 );
 assert(
   instr.includes('个人助手。\n\n## 助手资料'),
@@ -105,6 +131,10 @@ const unfinished = buildAgentInstructions(
   undefined,
   undefined,
   ['## 当前任务（持久；请先对照再行动；按添加顺序串行推进）', '', '### 任务 (task_1) 调研 [进行中]', '', '- [已完成] (1) A', '- [待做] (2) B'].join('\n'),
+  undefined,
+  undefined,
+  undefined,
+  true,
 );
 assert(
   unfinished.includes('强制（未完成任务）') && unfinished.includes('禁止只调研'),
@@ -157,10 +187,12 @@ const withResume = buildAgentInstructions(
     '### 已有资料（path / title / type；新→旧）',
     '- path=bot/resources/贪吃蛇游戏.html title=贪吃蛇游戏 type=html id=r1',
   ].join('\n'),
+  undefined,
+  true,
 );
 assert(
   withResume.includes('主机恢复上下文') && withResume.includes('贪吃蛇游戏'),
-  'buildAgentInstructions: host resumeContextText must appear in system instructions',
+  'buildAgentInstructions: host resumeContextText appears when ephemeral is inlined',
 );
 
 const full = formatSessionPromptContext({

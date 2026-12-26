@@ -105,8 +105,12 @@ export {
   buildOwnerDescriptionSystemPrompt,
   buildSkillsRefreshSystemPrompt,
   buildMemoryRefreshSystemPrompt,
+  buildMemoryRecheckSystemPrompt,
+  parseMemoryMaintenanceReply,
   type SkillRefreshResult,
   type MemoryRefreshResult,
+  type MemoryRefreshEntry,
+  type MemoryDemotion,
   type OwnerDescriptionRefreshResult,
   type OwnerDescriptionSeed,
 } from './refresh.js';
@@ -143,6 +147,7 @@ export {
   type SoulMdSectionPatch,
 } from './soulMdPatch.js';
 export { detectTopicChange } from './detectTopicChange.js';
+export { buildModelSessionId, normalizeSessionId } from './createAgentsOpenAIProvider.js';
 export {
   buildTopicChangeSystemPrompt,
   buildTopicChangeUserPrompt,
@@ -163,6 +168,10 @@ export {
   formatSessionSummarySection,
 } from './instructions.js';
 export { quoteSessionInputCallback } from './quoteContext.js';
+export {
+  buildEphemeralTurnContextText,
+  setSessionEphemeralTail,
+} from './ephemeralTurnContext.js';
 export {
   buildMultimodalUserContent,
   encodeImageFileAsDataUrl,

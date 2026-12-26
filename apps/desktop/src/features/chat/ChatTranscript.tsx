@@ -13,9 +13,9 @@ import { t, type UiLang } from '../../i18n';
 import { QuickTip } from '../../components/ui/QuickTip';
 import type { ToolCard } from '../../types';
 import {
-  displayAssistantStatus,
   type AssistantStatusPlaceholder,
 } from './assistantStatusPlaceholder';
+import { StatusPlaceholderRow } from './StatusPlaceholder';
 import { FlatAvatar } from '../../components/ui/avatars';
 import { BotMentionChip } from '../../components/ui/BotMentionChip';
 import {
@@ -875,20 +875,11 @@ export const ChatTranscript = memo(function ChatTranscript({
             )
             .map((card) => renderToolCard(card))}
           {statusPlaceholder?.status ? (
-            <div className="bubble-row assistant is-status-placeholder-row">
-              <div
-                className="status-placeholder"
-                role="status"
-                aria-live="polite"
-              >
-                <span className="status-placeholder-loader" aria-hidden="true">
-                  <span className="status-placeholder-dot" />
-                  <span className="status-placeholder-dot" />
-                  <span className="status-placeholder-dot" />
-                </span>
-                <span className="chat-turn-status-text">{displayAssistantStatus(lang, statusPlaceholder.status)}</span>
-              </div>
-            </div>
+            <StatusPlaceholderRow
+              lang={lang}
+              placeholder={statusPlaceholder}
+              avatar={selectedSquad ? null : selectedBot}
+            />
           ) : null}
           <div ref={bottomRef} />
           </div>

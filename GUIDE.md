@@ -136,7 +136,7 @@ okbot/
 - **引导期每步进化**：引导未完成时，每次用户回复 / 点选后都异步触发一次跑后维护（同「正在进化」那套 `runThrottledPostTurnMaintenance`，SOUL / 简介不受 `soulEveryTurns` 节流），不阻塞界面与下一轮回复；同一助手同时最多一次，进行中的新步骤合并为一次补跑；不改会话排序。每步进化完成后，当前顶栏成员卡片同样播放一次 `DistortionWave type="center"`。模型标记结束后，等最后一次进化跑完再 `finishBotOnboarding`（兜底：可见用户消息满 12 条也会结束）；之后恢复常规节流。  
 - **选项卡片**（`QuickChoiceCard`）：白色圆角卡片，粗体问题 + 右上 ×，竖排选项带 A/B/C/D 灰色圆角方块角标，卡片下灰字「或直接在下方输入回答」。点选项即发送该文字；× 只收起卡片。载荷存于该条助手消息的 `choice`（会话 jsonl `meta.choice`），刷新后仍在；只在最后一条可见回复下显示，有新消息即消失。任何回合模型调用 `ask_choice` 都可复用。
 - 编辑资料：名称、描述、头像、颜色、可选 **模型覆盖**（`providerId` + `modelId`，皆空则用全局默认；同模型 id 可跨供应商）。**助手显示名不可与其他助手重名**（创建 / 改名直接拒绝；导入见 §4.3 自动加 `-N`）。  
-- 编辑抽屉分区（`OwnerFormTabs`）：**详情** / **任务** / **自动化** / **记忆** / **技能** / **资料库**（小队无记忆/技能）。**任务**与**资料库**列表新→旧，每次加载 10 条（「加载更多」）。**资料库**为每助手轻量附件柜（`resources.jsonl`；**HTML 笔记**（`type=note`，`manage_note` 创建/维护；聊天气泡一帧预览卡片）/ **URL**（`type=url`，助手回复中的 http(s) 链接落盘时自动收入并按规范化 URL 去重；列表显示站点 favicon，失败则网络图标；点开用系统/浏览器打开）/ 文件夹与文件引用 / 收入副本；可预览项（md / 笔记 / 代码文本 / 图片）点开为整屏预览（图片保留缩放；其它仅下载；无缩略图落盘）；预览 md/代码复用聊天气泡栈，笔记为 iframe 可编辑预览（srcdoc + allow-same-origin 注入 base about:srcdoc；预览时在笔记文档 `<html>` 上同步客户端 `data-theme="light|dark"` 以便页面跟应用主题切换；大纲/锚点在预览内 scroll，不整页白屏；勿 allow-scripts）；不整库注入模型上下文；升级不迁移旧目录散落文件）。记忆 / 技能为限高列表（仅本助手；全局记忆在设置 → 记忆）；全局技能总开关（默认关）+ 按 slug 选用 `~/.agents/skills`（`bot.json`：`useGlobalSkills` / `enabledGlobalSkills`）。详情 → Advanced 标签为「灵魂」（`SOUL.md` 正文，无下一行提示）。  
+- 编辑抽屉分区（`OwnerFormTabs`）：**详情** / **任务** / **自动化** / **记忆** / **技能** / **资料库**（小队无记忆/技能）。**任务**与**资料库**列表新→旧，每次加载 10 条（「加载更多」）。**资料库**为每助手轻量附件柜（`resources.jsonl`；**HTML 笔记**（`type=note`，`manage_note` 创建/维护；聊天气泡一帧预览卡片）/ **URL**（`type=url`，助手回复中的 http(s) 链接落盘时自动收入并按规范化 URL 去重；列表显示站点 favicon，失败则网络图标；点开用系统/浏览器打开）/ 文件夹与文件引用 / 收入副本；可预览项（md / 笔记 / 代码文本 / 图片）点开为整屏预览（图片保留缩放；其它仅下载；无缩略图落盘）；预览 md/代码复用聊天气泡栈，笔记为 iframe 可编辑预览（srcdoc + allow-same-origin 注入 base about:srcdoc；预览时在笔记文档 `<html>` 上同步客户端 `data-theme="light|dark"` 以便页面跟应用主题切换；大纲/锚点在预览内 scroll，不整页白屏；勿 allow-scripts）；不整库注入模型上下文；升级不迁移旧目录散落文件）。记忆 / 技能为限高列表（仅本助手；全局记忆在设置 → 记忆）；全局技能总开关（默认关）+ 按 slug 选用 `~/.agents/skills`（`bot.json`：`useGlobalSkills` / `enabledGlobalSkills`）。**高级**里另有一个 **专注模式** 开关（`bot.json`：`focusMode`；新建助手默认开，存量配置缺字段按关读取，拨动即写盘）；说明行写「开启后每轮注入专注式输出要求：先给下一步动作、结尾只留一个动作。」。详情 → Advanced 标签为「灵魂」（`SOUL.md` 正文，无下一行提示；人格文本只留一行指向专注模式开关，规则正文由系统注入）。  
 - 系统提示：`SOUL.md`（引导写入 + 高级可编 + 跑后静默维护）；Skills：**渐进披露**——目录（名称 / slug / 何时使用）进系统提示，完整正文经 `read_skill` 按需加载（本助手 `skills/<slug>/SKILL.md` + 可选全局）；记忆：全局 `memory.md`（设置 → 记忆）+ 每助手 `memory.md`（JSONL）。  
 - **技能热更新**：主进程对每个助手的 `skills/` 以及（若启用）`~/.agents/skills` 做 `fs.watch`（约 120ms 去抖），变更发 `skills_changed`。不改当前转录；**下一轮**开跑和 `read_skill` 都从磁盘重读，改完文件不用重启应用。
 
@@ -433,19 +433,20 @@ HITL UI：工具卡上「允许 / 永久允许 / 拒绝」。
 
 由 `buildAgentInstructions` **每轮开跑时现拼**（有 Session 时 `history` 传空，不注入「最近对话」块）：
 
-回复写法也在这一层现拼：一个概念一个词、一句一事、主动语态并写清对象、条件写在动作前；闲聊不必写成手册。
+回复写法也在这一层现拼：一个概念一个词、一句一事、主动语态并写清对象、条件写在动作前；闲聊不必写成手册。助手开启 **专注模式** 时，回复写法之后紧跟一段固定风格段（首行给下一步动作、多步编号报进度、结尾只留一个两分钟内能做的动作、每组列表至多 5 条等，并列出破例条款）；关闭时该段不出现，输出与不开时完全一致。小队队长、小队成员与助手间互聊不注入该段。
 
 | 块 | 来源 | 更新时机 |
 |---|---|---|
 | 角色句（你是「某助手」…） | `settings.instructions.assistantRoleTemplate` + 当前 bot 名（`{name}`） | 设置 → 指令 → 助手；每轮现拼 |
 | **助手资料（花名册）** | `bots.json` 的 name / description（简介最多 200 字，只写职责/工作边界，不含通用工具能力或安全套话）；与 SOUL 冲突时以花名册为准 | 用户改名称/头像等立刻写盘；引导期间由模型经 `save_assistant_profile` 写入，并每步触发进化；之后由跑后静默维护按 SOUL 节流演进（`refreshOwnerDescription`）；创建/编辑弹层仅在「开发者模式」时于高级区只读可见；下一轮读到新值 |
 | **SOUL.md** | `~/.okbot/data/<botId>/SOUL.md` | 引导期间模型写入（`save_assistant_profile`）+ 每步进化；资料弹层「高级」可编；改名/描述时 `syncSoulMdProfile`；用户高级写入在同次保存中优先生效；**节流后的成功回合** `refreshSoulMd`（system=`settings.instructions.soulMdRefreshSystemPrompt`，窗口=`settings.maintenance.soulEveryTurns`）可能只修补有变化的章节（不整篇覆盖，下一轮生效） |
-| **记忆** | 两阶段：Phase1 `refreshMemories` 默认写入 **candidate**（脱敏；默认不注入）；Phase2 `consolidateMemoriesForBot` / 读盘 lifecycle 按 **hits/置顶** 提升为 durable，demote 长期零命中未置顶，并对 durable **Top-N(80) 软封顶**（仅降级 hits<PROMOTE_MIN 的未置顶超额，高命中可暂时超限以免 promote↔demote 空转重写）。召回：`selectMemoriesForPrompt` 只注入 **pin + 相关/高 hits durable**（默认 cap **16** / `promptMaxChars`）；开跑记 hits 时同时给 **关键词命中但未注入的 unpinned candidate** 记 soft hits（使 hits≥2 自动提升可达）。工具 `manage_memory`（list/pin/unpin/promote/forget）。正交于会话 handoff 摘要，不改压缩。设置 → 指令 → 记忆可编 scope；列表 UI 可编全局/本助手，并展示置顶、已固化/候选、分数、命中次数与相对时间（同会话列表的 `formatSessionUpdatedAt`；有当前用户问题时分数含相关度，否则为未计入相关度的排序分）。加载与注入算法见 [`docs/design/memory-loading.md`](./docs/design/memory-loading.md) | **开跑前**读盘并记 hits（含 candidate soft hits）；**每成功回合**抽候选 + 巩固；**压缩折叠增量**再抽；下一轮生效 |
+| **记忆** | 两阶段：Phase1 `refreshMemories` 默认写入 **candidate**（脱敏；默认不注入）；Phase2 `consolidateMemoriesForBot` / 读盘 lifecycle 按 **hits/置顶** 提升为 durable，demote 长期零命中未置顶，并对 durable **Top-N(80) 软封顶**（仅降级 hits<PROMOTE_MIN 的未置顶超额，高命中可暂时超限以免 promote↔demote 空转重写）。召回：`selectMemoriesForPrompt` 只注入 **pin + 高 hits / 较新 durable**（默认 cap **16** / `promptMaxChars`；排序不含当前问题相关度，以免改选中集合打断前缀缓存）；开跑记 hits 时同时给 **关键词命中但未注入的 unpinned candidate** 记 soft hits（使 hits≥2 自动提升可达）。工具 `manage_memory`（list/pin/unpin/promote/forget）。正交于会话 handoff 摘要，不改压缩。设置 → 指令 → 记忆可编 scope；列表 UI 可编全局/本助手，并展示置顶、已固化/候选、分数、命中次数与相对时间（同会话列表的 `formatSessionUpdatedAt`；有当前用户问题时分数含相关度，否则为未计入相关度的排序分）。加载与注入算法见 [`docs/design/memory-loading.md`](./docs/design/memory-loading.md) | **开跑前**读盘并记 hits（含 candidate soft hits）；**每成功回合**抽候选 + 巩固；**压缩折叠增量**再抽；下一轮生效 |
 | **更早对话摘要** | `session-summary.json` 的 `summary` | **开跑前**估 token ≥ `contextWindow × ratio` 且历史够长时增量压缩并写回，推进 `coveredThroughId`；摘要可含工具短摘要；**不删** `session.jsonl`；需要原文细节时可调用 `search_history`（仅本会话，需批准） |
 | **Skills（渐进披露）** | 本助手 `skills/<slug>/SKILL.md` +（可选）`~/.agents/skills` 已启用全局 → `formatSkillsForPrompt` **仅目录**（名称 / slug / 何时使用，有条数/字数上限）；完整正文不进静态系统提示，匹配后由模型调用 `read_skill(slug)`（`resolveEnabledSkill`，本地优先）加载。**SKILL.md**：frontmatter 必填 `name` + `description`（最多 1024 字，描述何时使用；第三人称）；`author` / `version` / `tags` / `license` 仅在有值时写入。正文顺序：`# <Name> 技能` → `## 何时使用此技能` → `## 工作原理` → `## 示例` → `## 注意事项`（无独立「何时不要使用」章节）。目录可含可选 `scripts/` / `references/` / `assets/` / `README.md`。slug / name 均以 `okbot-` 开头 | **开跑前**读盘目录（含热更新后的磁盘内容，见 §4.1）；`useGlobalSkills` / `enabledGlobalSkills` 在 `bot.json`；高级列表可改本地 skill / 开关全局；节流后的回合 `refreshBotSkills` 可能 upsert（system 含 description 格式约束；写入时 `normalizeSkillDescription` 软钳制）；下一轮生效；「查看完整上下文」同样只见目录（正文仅出现在本轮 tool 结果中） |
+| **专注模式** | `bot.json` 的 `focusMode`（新建助手默认开；缺字段按关） | 拨动开关即写盘；每轮开跑时读取，下一轮生效。仅 1:1（含中断续跑与冷恢复）注入；小队与互聊不注入 |
 | 工具说明 / 编码偏好句 | 设置里的工具开关与审批模式（含 `search_history`） | 改设置后下一轮生效 |
 
-instructions **拼装顺序**：稳定块在前（角色 / 花名册 / SOUL / 回复写法 / 工具说明），易变块在后（记忆 / 会话摘要 / 技能目录），以利于服务商前缀缓存。
+instructions **拼装顺序**（前缀缓存友好）：稳定系统块在前——角色 / 主助手说明 / 花名册 / SOUL / 回复写法与专注模式 / 工具与文件网页规则 / 其他助手花名册 / 任务·笔记·发消息·状态·中途插话的固定说明 / **技能目录**；有 Session 时聊天记录由 Session 提供（不塞进 instructions）。易变材料（新建引导、看图说明、记忆、交接文档、当前任务进度、恢复说明）不进稳定系统提示，而作为**本轮临时尾部**经 `sessionInputCallback` 追加到最后一条 user（只给模型看、**不写进** `session.jsonl`；与引用 enrichment 同一持久化约定）。无 Session 的旧路径可把同一段临时尾部内联在 instructions 末尾。记忆注入按**置顶 / 命中次数 / 新旧**稳定挑选，不因当前用户问题改选中集合（candidate soft hits 仍可按关键词记分）。交接块合并结果**追加在末尾**，不再插到块列表最前。
 
 估 token 用的静态文本大致含：SOUL + skills + memories + 花名册 + 本轮用户正文，再加上摘要，以及未压缩尾部里的正文、工具参数和工具结果。阈值始终用**当前**解析出的模型 `contextWindow`（换小窗口模型也会立刻按新窗口压）。
 
@@ -454,10 +455,10 @@ instructions **拼装顺序**：稳定块在前（角色 / 花名册 / SOUL / �
 | 内容 | 来源 | 更新时机 |
 |---|---|---|
 | user / assistant / tool 项 | `~/.okbot/data/<botId>/session.jsonl`（v2 信封 `{v:2,id,createdAt,item:AgentInputItem,meta?}`） | 发送时 `appendMessage` 用户项；跑模型时 Runner/Session 写入助手与 tool 项；UI 气泡由 user/assistant 文本项投影；meta 可含 usage |
-| 模型可见窗口 | `createSessionStore(..., { afterMessageId: coveredThroughId })` | 有压缩标记时，模型**只看到** `coveredThroughId` 之后的尾部；更早细节靠 instructions 里的摘要。全量 jsonl 仍保留，上滑加载 UI 不受影响 |
-| **引用（本轮）** | 用户消息 quote 元数据；`quoteSessionInputCallback` 只改**送进模型**的最后一条 user `content` | 仅带引用的那一轮；盘上正文仍是纯 body，不持久化引用前缀 |
+| 模型可见窗口 | `createSessionStore(..., { afterMessageId: coveredThroughId })` | 有压缩标记时，模型**只看到** `coveredThroughId` 之后的尾部；更早细节靠本轮临时尾部中的交接文档。全量 jsonl 仍保留，上滑加载 UI 不受影响 |
+| **引用 / 临时尾部（本轮）** | 用户消息 quote 元数据；`sessionInputCallback` 只改**送进模型**的最后一条 user `content`（引用前缀 + 可选看图多模态 + 记忆/交接/任务进度/引导/恢复等临时尾部） | 仅本轮；盘上正文仍是纯 body，不持久化引用或临时尾部 |
 
-默认 `sessionInputCallback` 在历史已落盘时避免重复追加同一条用户 turn；有引用时把最后一条 user 内容换成「引用上下文 + 正文」。
+默认 `sessionInputCallback` 在历史已落盘时避免重复追加同一条用户 turn；有引用时先换成「引用上下文 + 正文」，再追加本轮临时尾部（同一条 user 上原地改写，保持数组/对象 identity，避免 SDK 双写用户消息）。
 
 #### 8.2.4 更新节奏（一句话）
 

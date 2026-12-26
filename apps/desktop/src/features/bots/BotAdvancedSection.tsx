@@ -65,11 +65,20 @@ type AdvancedProps = {
   lang: UiLang;
   /** Existing bot id (create flow already allocates before modal). */
   botId: string | null;
+  /** 专注模式 switch state (persisted by the parent on change). */
+  focusMode: boolean;
+  onFocusModeChange: (next: boolean) => void;
   onSoulMdChange: (text: string, touched: boolean) => void;
 };
 
-/** Details-tab Advanced: SOUL.md / 灵魂 only (memory & skills moved to their own tabs). */
-export function BotAdvancedSection({ lang, botId, onSoulMdChange }: AdvancedProps) {
+/** Details-tab Advanced: 专注模式 switch + SOUL.md / 灵魂 (memory & skills live in their own tabs). */
+export function BotAdvancedSection({
+  lang,
+  botId,
+  focusMode,
+  onFocusModeChange,
+  onSoulMdChange,
+}: AdvancedProps) {
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [soulMd, setSoulMd] = useState('');
@@ -133,6 +142,20 @@ export function BotAdvancedSection({ lang, botId, onSoulMdChange }: AdvancedProp
 
       {open ? (
         <div className="bot-advanced-body">
+          <div className="field">
+            <div className="settings-row bot-focus-mode">
+              <span className="settings-row-label">
+                <span className="settings-row-label-text">{t(lang, 'botFocusMode')}</span>
+              </span>
+              <SettingsToggle
+                checked={focusMode}
+                disabled={!botId}
+                aria-label={t(lang, 'botFocusMode')}
+                onChange={() => onFocusModeChange(!focusMode)}
+              />
+            </div>
+            <p className="bot-form-model-hint">{t(lang, 'botFocusModeHint')}</p>
+          </div>
           <div className="field">
             <label>{t(lang, 'botAgentsMd')}</label>
             <textarea

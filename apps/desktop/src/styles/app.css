@@ -53,10 +53,11 @@
   --sidebar-w-duration: 0.3s;
   --sidebar-w-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --splitter-w: 5px;
-  --sidebar-icon: 80px;
+  /* Collapsed icon rail width; match SIDEBAR_MIN (14 + 60 light-group + 14). */
+  --sidebar-icon: 88px;
   /* Sidebar rail: session expand/collapse share one row height. */
-  --rail-row-h: 52px;
-  --rail-avatar: 36px;
+  --rail-row-h: 60px;
+  --rail-avatar: 44px;
   --rail-row-pad: 8px; /* (--rail-row-h - --rail-avatar) / 2 */
   /* Session row / group-header hover wash; tighter than prior 10. */
   --rail-row-radius: 7px;
@@ -65,8 +66,8 @@
   --footer-row-pad-y: 4px;
   --footer-row-pad-x: 8px;
   --traffic-pad: 40px; /* center band with trafficLightPosition y:14 */
-  /* Left safe area when sidebar is gone (trafficLightPosition x:14 + 3 lights + gap). */
-  --traffic-lights-inset: 76px;
+  /* Left safe area when sidebar is gone (x:14 + 60px light-group + trailing gap). */
+  --traffic-lights-inset: 88px;
   /* Chat column caps readable width on ultrawide panes. Bubbles use 100% of
      that column (minus FAB rail on assistant); no extra classic 960/1000 cap.
      --chat-gutter-x is the horizontal inset shared by .messages / .composer
@@ -376,7 +377,9 @@ html.is-window-resizing .messages {
    Class is toggled by windowResizeGate (no React re-render). Keep visual design when
    idle; during the drag, kill blur/mask and use denser fills so 10% frost does not
    go see-through. Auto-collapse/expand width uses .is-sidebar-auto-animating
-   (re-enables --sidebar-w transition for that one-shot; other effects stay off). */
+   (re-enables --sidebar-w transition for that one-shot; other effects stay off).
+   Sidebar click-toggle / drawer slide use html.is-layout-animating (same frost park,
+   without freezing --sidebar-w). */
 html.is-window-resizing .chat-member-pill,
 html.is-window-resizing .chat-gateway-btn,
 html.is-window-resizing .immersive-chat-fab,
@@ -444,6 +447,80 @@ html.is-window-resizing .modal.form-drawer .avatar-preview-stack .field-name inp
 html.is-window-resizing .scroll-fade.fade-top,
 html.is-window-resizing .scroll-fade.fade-bottom,
 html.is-window-resizing .scroll-fade.fade-top.fade-bottom {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+}
+
+/* Sidebar --sidebar-w ease / form-drawer margin slide: park the same GPU-heavy
+   frost + masks as window-resize, but do NOT freeze --sidebar-w transition
+   (that animation is the point). Class toggled by beginLayoutAnim(). */
+html.is-layout-animating .sidebar {
+  contain: layout;
+}
+/* Keep `.modal.form-drawer` frost during its own margin slide (avoid solid→frost
+   flash). Nested field blurs + other chrome still park — they recomposite every
+   frame under the moving drawer / resizing sidebar. */
+html.is-layout-animating .chat-member-pill,
+html.is-layout-animating .chat-gateway-btn,
+html.is-layout-animating .immersive-chat-fab,
+html.is-layout-animating .scroll-to-bottom-btn,
+html.is-layout-animating .mesh-exchange-close,
+html.is-layout-animating .new-btn,
+html.is-layout-animating .search-btn,
+html.is-layout-animating .footer-pill-expand:not(.footer-pill-expand-update),
+html.is-layout-animating .sidebar,
+html.is-layout-animating .modal.form-drawer .field input,
+html.is-layout-animating .modal.form-drawer .field textarea,
+html.is-layout-animating .modal.form-drawer .field select,
+html.is-layout-animating .modal.form-drawer .model-ref-select,
+html.is-layout-animating .modal.form-drawer .bot-picker-trigger,
+html.is-layout-animating .modal.form-drawer .aar-policy-select,
+html.is-layout-animating .modal.form-drawer .tool-mgmt-approval-select,
+html.is-layout-animating .modal.form-drawer .settings-row select,
+html.is-layout-animating .open-tasks-glass,
+html.is-layout-animating .open-tasks-list-fold.is-open,
+html.is-layout-animating .bubble-more-menu,
+html.is-layout-animating .chat-gateway-menu,
+html.is-layout-animating .token-usage-popover {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html.is-layout-animating .chat-member-pill,
+html.is-layout-animating .chat-gateway-btn,
+html.is-layout-animating .immersive-chat-fab,
+html.is-layout-animating .scroll-to-bottom-btn,
+html.is-layout-animating .mesh-exchange-close,
+html.is-layout-animating .new-btn,
+html.is-layout-animating .search-btn,
+html.is-layout-animating .footer-pill-expand:not(.footer-pill-expand-update),
+html.is-layout-animating .open-tasks-glass,
+html.is-layout-animating .open-tasks-list-fold.is-open,
+html.is-layout-animating .bubble-more-menu,
+html.is-layout-animating .chat-gateway-menu,
+html.is-layout-animating .token-usage-popover {
+  background: var(--panel) !important;
+}
+html.is-layout-animating .sidebar {
+  background: var(--panel) !important;
+}
+html.is-layout-animating .modal.form-drawer .field input,
+html.is-layout-animating .modal.form-drawer .field textarea,
+html.is-layout-animating .modal.form-drawer .field select,
+html.is-layout-animating .modal.form-drawer .model-ref-select,
+html.is-layout-animating .modal.form-drawer .bot-picker-trigger,
+html.is-layout-animating .modal.form-drawer .aar-policy-select,
+html.is-layout-animating .modal.form-drawer .tool-mgmt-approval-select,
+html.is-layout-animating .modal.form-drawer .settings-row select {
+  background: var(--input, var(--panel-2)) !important;
+}
+html.is-layout-animating .modal.form-drawer .avatar-preview-stack .field-name input,
+html.is-layout-animating .modal.form-drawer .avatar-preview-stack .field-name input:focus,
+html.is-layout-animating .modal.form-drawer .avatar-preview-stack .field-name input:focus-visible {
+  background: none !important;
+}
+html.is-layout-animating .scroll-fade.fade-top,
+html.is-layout-animating .scroll-fade.fade-bottom,
+html.is-layout-animating .scroll-fade.fade-top.fade-bottom {
   -webkit-mask-image: none !important;
   mask-image: none !important;
 }
@@ -1818,6 +1895,12 @@ html.is-window-resizing .scroll-fade.fade-top.fade-bottom {
 .bot-avatar-type-preview .flat-avatar-emoji {
   font-size: 0.889em;
 }
+/* Session-list rows only (not the pin strip, header, previews): emoji glyphs
+   paint noticeably larger than bot-avatars (立体) in the same 44px tile.
+   0.889em → 0.84em (≈ −5.5%); list 立体 goes 36 → 39 via SESSION_LIST_BOT_AVATAR. */
+.session-item-wrap .session-avatar .flat-avatar-emoji {
+  font-size: 0.84em;
+}
 .header-avatar {
   width: 22px;
   height: 22px;
@@ -1852,7 +1935,7 @@ html.is-window-resizing .scroll-fade.fade-top.fade-bottom {
   position: relative;
   z-index: 1;
   /* Fixed preview square. Do not inherit .app --pin-avatar, which shrinks
-     to --rail-avatar (36px) when the sidebar is narrow and would leave the
+     to --rail-avatar (44px) when the sidebar is narrow and would leave the
      56px bot-avatars canvas overflowing the hover mask. */
   --avatar-preview-size: 56px;
 }
@@ -1960,7 +2043,7 @@ html.is-window-resizing .scroll-fade.fade-top.fade-bottom {
   padding: 0;
   border-radius: 10px;
   line-height: 0;
-  /* bot-avatars 1.5× overscan hop must paint outside the 36px box. */
+  /* bot-avatars 1.5× overscan hop must paint outside the rail avatar box. */
   overflow: visible;
 }
 .avatar-preview-mask {
@@ -3303,6 +3386,8 @@ a.footer-pill-seg {
 .chat-member-pill.is-busy .chat-member-pill-status {
   grid-template-rows: 1fr;
   opacity: 1;
+  /* Let a longer busy label (e.g. 努力工作中) widen the pill instead of ellipsizing. */
+  width: max-content;
 }
 .chat-member-pill-status-inner {
   overflow: hidden;
@@ -3338,9 +3423,9 @@ a.footer-pill-seg {
   line-height: 1.15;
   text-align: center;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
+  overflow: visible;
+  text-overflow: clip;
+  min-width: max-content;
   /* Reuse shimmer language of the old bottom turn status. */
   background-image: linear-gradient(
     100deg,
@@ -4447,6 +4532,21 @@ a.footer-pill-seg {
 }
 .status-placeholder .chat-turn-status-text {
   min-width: 0;
+}
+/* 3D-avatar session: the bot-avatar's busy (working) animation replaces the
+   three-dot capsule. Layout box = 18px (canvas overscan paints outside it). */
+.status-placeholder-bot-avatar {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  overflow: visible;
+}
+.status-placeholder-bot-avatar > .flat-avatar {
+  width: 18px;
+  height: 18px;
 }
 @media (prefers-reduced-motion: reduce) {
   .status-placeholder-dot {
@@ -13975,6 +14075,22 @@ button.owner-task-row:hover {
 /* Context diagnostic shares the trace dialog's opaque token-based chrome. */
 .context-compression-modal { width: min(960px, calc(100vw - 32px)); max-width: calc(100vw - 32px); }
 .context-compression-modal .about-name { font-size: 18px; margin-top: 8px; }
+/* Keep the title + close button fixed: only the content below the title scrolls.
+   Negative side/bottom margins + matching padding pull the scrollbar to the modal edge,
+   where it sat when .modal itself scrolled. */
+.context-compression-modal { display: flex; flex-direction: column; overflow: hidden; }
+.context-compression-modal > .about-name { flex-shrink: 0; }
+.context-compression-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -20px -18px;
+  padding: 0 20px 18px;
+}
+@media (max-width: 600px) {
+  .context-compression-scroll { margin: 0 -12px -20px; padding: 0 12px 20px; }
+}
 .context-compression-chart { width: 100%; height: auto; display: block; overflow: visible; }
 .context-compression-axis-title, .context-compression-legend, .context-compression-details { font-size: 12px; color: var(--muted); }
 .context-compression-grid line { stroke: var(--border); stroke-width: 1; }
@@ -13997,4 +14113,100 @@ button.owner-task-row:hover {
 @media (max-width: 600px) {
   .context-compression-modal { padding: 20px 12px; }
   .context-compression-modal .about-meta { font-size: 12px; }
+}
+
+/* --- First-load session-list entrance ("snowfall") ---
+   Plays once per app launch, the first time the session list has rows
+   (class set by useSessionListEntrance on .session-pane). Rows appear top →
+   bottom; each starts slightly lower and semi-transparent, then settles up
+   into place. transform + opacity only (no layout). The collapsed rail uses
+   the same list DOM, so it gets the same entrance if it is the first paint;
+   expanding/collapsing never replays it. */
+@keyframes okbot-session-list-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.session-pane.session-list-enter :is(.session-pin-item, .session-item-wrap, .session-group-sticky) {
+  animation-name: okbot-session-list-enter;
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  /* backwards: hold the "from" state during the stagger delay (no flash). */
+  animation-fill-mode: backwards;
+  animation-delay: calc(min(var(--session-enter-i, 0), 14) * 24ms);
+}
+/* Pin leave clones are positioned snapshots; don't re-run the entrance on them. */
+.session-pane.session-list-enter .session-pin-item.is-leaving {
+  animation-name: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .session-pane.session-list-enter :is(.session-pin-item, .session-item-wrap, .session-group-sticky) {
+    animation: none;
+  }
+}
+
+/* --- Selected session row: hover must keep the selected background ---
+   Hover and selected backgrounds differ. Hovering the *selected* session
+   (expanded list, collapsed icon rail, and pin strip) keeps
+   --session-active-bg instead of switching to the hover wash. Unselected rows
+   keep their normal hover background. Placed last so it wins source order
+   against the theme-specific hover rules above. */
+.session-item-wrap.active:hover,
+.session-item-wrap:has(.session-item.active):hover,
+.app.narrow .session-item-wrap.active:hover,
+.app.narrow .session-item-wrap:has(.session-item.active):hover,
+.session-pin-item.active:hover,
+.app.narrow .session-pin-item.active:hover,
+:root[data-theme='light'] .session-item-wrap.active:hover,
+:root[data-theme='light'] .session-item-wrap:has(.session-item.active):hover,
+:root[data-theme='light'] .session-pin-item.active:hover,
+:root[data-theme='dark'] .session-item-wrap.active:hover,
+:root[data-theme='dark'] .session-item-wrap:has(.session-item.active):hover,
+:root[data-theme='dark'] .session-pin-item.active:hover {
+  background: var(--session-active-bg);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) .session-item-wrap.active:hover,
+  :root:not([data-theme='dark']) .session-item-wrap:has(.session-item.active):hover,
+  :root:not([data-theme='dark']) .session-pin-item.active:hover {
+    background: var(--session-active-bg);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .session-item-wrap.active:hover,
+  :root:not([data-theme='light']) .session-item-wrap:has(.session-item.active):hover,
+  :root:not([data-theme='light']) .session-pin-item.active:hover {
+    background: var(--session-active-bg);
+  }
+}
+/* Inner .session-item carries its own selected background
+   (.session-item.active → --session-active-bg), stacked on the wrap's selected
+   background. The previous override made it transparent on hover, which removed
+   one of the two stacked layers, so the selected row visibly changed on hover.
+   Keep the inner selected background on hover instead. */
+/* .app.narrow … :hover .session-item sets transparent with 5 classes; include
+   .app.narrow here (6) so the collapsed rail keeps the inner selected layer. */
+.session-item-wrap.active:hover .session-item,
+.session-item-wrap:hover .session-item.active,
+.app.narrow .session-item-wrap.active:hover .session-item,
+.app.narrow .session-item-wrap:hover .session-item.active,
+.app.narrow .session-item.dock-item.active:hover,
+:root[data-theme='light'] .session-item.active:hover,
+:root[data-theme='dark'] .session-item.active:hover {
+  background: var(--session-active-bg);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) .session-item.active:hover {
+    background: var(--session-active-bg);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .session-item.active:hover {
+    background: var(--session-active-bg);
+  }
 }

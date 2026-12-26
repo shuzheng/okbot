@@ -112,6 +112,7 @@ export function BotFormModal({
   const [providerId, setProviderId] = useState(initial.providerId || '');
   const [modelId, setModelId] = useState(initial.modelId || '');
   const [useGlobalSkills, setUseGlobalSkills] = useState(initial.useGlobalSkills === true);
+  const [focusMode, setFocusMode] = useState(initial.focusMode === true);
   const [enabledGlobalSkills, setEnabledGlobalSkills] = useState<string[]>(
     Array.isArray(initial.enabledGlobalSkills) ? [...initial.enabledGlobalSkills] : [],
   );
@@ -151,6 +152,7 @@ export function BotFormModal({
       soulMdTouched: snap.touched,
       useGlobalSkills,
       enabledGlobalSkills,
+      focusMode,
     };
   }
 
@@ -223,6 +225,21 @@ export function BotFormModal({
       soulMdTouched: soulMdRef.current.touched,
       useGlobalSkills: next.useGlobalSkills,
       enabledGlobalSkills: next.enabledGlobalSkills,
+      focusMode,
+    });
+  }
+
+  /** 专注模式 switch: persist right away (same autoApply path as global skills). */
+  function persistFocusMode(next: boolean) {
+    setFocusMode(next);
+    if (!autoApply) return;
+    onApply?.({
+      ...formValues({ name, description, avatarKind, emoji, color, botAvatarType, providerId, modelId }),
+      soulMd: soulMdRef.current.touched ? soulMdRef.current.text : null,
+      soulMdTouched: soulMdRef.current.touched,
+      useGlobalSkills,
+      enabledGlobalSkills,
+      focusMode: next,
     });
   }
 
@@ -402,6 +419,8 @@ export function BotFormModal({
           <BotAdvancedSection
             lang={lang}
             botId={botId}
+            focusMode={focusMode}
+            onFocusModeChange={persistFocusMode}
             onSoulMdChange={onSoulMdChange}
           />
         ) : null}

@@ -351,4 +351,75 @@ function store() {
 
 console.log('sessionCompression.test.ts: model-change ok');
 
+// onCompressStart: fires once when the pass actually runs the summarizer (newTopic)…
+{
+  const prior = Array.from({ length: 8 }, (_, i) => msg(`m${i}`, 'hello ' + i));
+  const mem = store();
+  const starts: Array<{ force?: string }> = [];
+  const result = await ensureSessionCompressed({
+    storage: mem,
+    ownerId: 'bot',
+    model: { ...model, contextWindow: 1_000_000 },
+    contextCompression: DEFAULT_CONTEXT_COMPRESSION,
+    force: 'newTopic',
+    staticText: 'hi',
+    prior,
+    onCompressStart: (info) => {
+      starts.push(info);
+    },
+    compress: async (input) => ({
+      summary: '目标：\n换题\n',
+      consumedThroughId: input.deltaMessages[input.deltaMessages.length - 1]?.id ?? null,
+    }),
+  });
+  assert.equal(result.didCompress, true);
+  assert.deepEqual(starts, [{ force: 'newTopic' }]);
+}
+
+// …and does not fire for a no-op pass (under budget, no force).
+{
+  const prior = [msg('m0', 'hi'), msg('m1', 'yo')];
+  const mem = store();
+  let starts = 0;
+  const result = await ensureSessionCompressed({
+    storage: mem,
+    ownerId: 'bot',
+    model: { ...model, contextWindow: 1_000_000 },
+    contextCompression: DEFAULT_CONTEXT_COMPRESSION,
+    staticText: 'hi',
+    prior,
+    onCompressStart: () => {
+      starts += 1;
+    },
+    compress: async () => {
+      throw new Error('must not compress');
+    },
+  });
+  assert.equal(result.didCompress, false);
+  assert.equal(starts, 0);
+}
+
+// A throwing onCompressStart never fails compression.
+{
+  const prior = Array.from({ length: 8 }, (_, i) => msg(`m${i}`, 'hello ' + i));
+  const mem = store();
+  const result = await ensureSessionCompressed({
+    storage: mem,
+    ownerId: 'bot',
+    model: { ...model, contextWindow: 1_000_000 },
+    contextCompression: DEFAULT_CONTEXT_COMPRESSION,
+    force: 'newTopic',
+    staticText: 'hi',
+    prior,
+    onCompressStart: () => {
+      throw new Error('ui boom');
+    },
+    compress: async (input) => ({
+      summary: '目标：\n换题\n',
+      consumedThroughId: input.deltaMessages[input.deltaMessages.length - 1]?.id ?? null,
+    }),
+  });
+  assert.equal(result.didCompress, true);
+}
+
 console.log('sessionCompression.test.ts: ok');

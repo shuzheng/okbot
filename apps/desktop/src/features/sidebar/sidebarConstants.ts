@@ -1,5 +1,11 @@
 export const SIDEBAR_DEFAULT = 250;
-export const SIDEBAR_MIN = 80;
+/**
+ * Collapsed icon-rail width (Darwin).
+ * Sized so macOS traffic lights (trafficLightPosition x:14 + 60px button
+ * group of three 14×14 frames with 9px gaps) get equal 14px left/right
+ * padding: 14 + 60 + 14 = 88. Keep in sync with --sidebar-icon.
+ */
+export const SIDEBAR_MIN = 88;
 export const SIDEBAR_MAX = 400;
 /**
  * Collapse threshold for expanded → icon rail.
@@ -17,3 +23,17 @@ export const MAIN_COLLAPSE_AT = 450;
 
 /** Idle / snap / auto-collapse --sidebar-w duration (CSS + JS fallback). */
 export const SIDEBAR_WIDTH_MS = 300;
+
+/** Collapsed-rail avatar edge (px). Keep in sync with --rail-avatar. */
+export const RAIL_AVATAR = 44;
+/** Collapsed-rail session row height (px). Keep in sync with --rail-row-h. */
+export const RAIL_ROW_H = 60;
+/**
+ * Bot-avatars (立体) canvas `size` for session-list rows (px). The list tile is
+ * --rail-avatar (44px) and emoji glyphs are sized off that box, but the list
+ * FlatAvatar passes no size, so inferBotAvatarSize falls back to the
+ * pre-widen 36 and 立体 reads smaller than emoji. 39 (≈ +8%) nudges 立体 up;
+ * paired with the session-list emoji 0.84em (≈ −5.5%) so painted weight
+ * matches. Outer tile stays 44. Collapsed pins pass RAIL_AVATAR explicitly.
+ */
+export const SESSION_LIST_BOT_AVATAR = 39;

@@ -67,14 +67,42 @@ assert.deepEqual(capped.softHitIds, []);
     createdAt: '2020-01-01T00:00:00.000Z',
   };
   const standing = computeMemoryInjectionScore(base);
-  // No query → R=0; score = 0 + 0 + 3*2 + 0 + T (T in (0, 1])
-  assert.ok(standing >= 6 && standing < 7, 'standing score is 3H + T with R=0');
+  // Query ignored; score = 0 + 3*2 + 0 + T (T in (0, 1])
+  assert.ok(standing >= 6 && standing < 7, 'standing score is 3H + T');
   const withQuery = computeMemoryInjectionScore({ ...base, query: '简体中文' });
-  assert.ok(withQuery > standing + 10, 'query relevance increases score via 100R');
+  assert.equal(withQuery, standing, 'query must not change injection score');
   const pinned = computeMemoryInjectionScore({ ...base, pinned: true });
   assert.ok(pinned >= 1_000_000, 'pinned adds P=1e6');
   const globalRow = computeMemoryInjectionScore({ ...base, scope: 'global' });
   assert.ok(Math.abs(globalRow - standing - 1) < 1e-9, 'global adds G=1');
+}
+
+// Stable selection: different queries keep the same injectable set.
+{
+  const global = [
+    { id: 'g1', memory: '用户叫张三', tier: 'durable', hits: 1 },
+  ];
+  const local = [
+    { id: 'b1', memory: '本助手用简体中文', tier: 'durable', hits: 5 },
+    { id: 'b3', memory: '无关英语偏好', tier: 'durable', hits: 100 },
+  ];
+  const a = selectMemoriesForPrompt(global, local, {
+    maxEntries: 2,
+    maxChars: 10_000,
+    query: '简体中文',
+  });
+  const b = selectMemoriesForPrompt(global, local, {
+    maxEntries: 2,
+    maxChars: 10_000,
+    query: '完全不同的问题关于天气',
+  });
+  assert.deepEqual(
+    [...a.selectedIds].sort(),
+    [...b.selectedIds].sort(),
+    'injection set must be stable across queries',
+  );
+  // High hits win over relevance: b3 (100) and b1 (5) beat g1 (1) under maxEntries=2.
+  assert.deepEqual([...a.selectedIds].sort(), ['b1', 'b3']);
 }
 
 console.log('memoryRecall.test.mjs: ok');

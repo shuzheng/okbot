@@ -187,6 +187,7 @@ export async function resumeBotFromCheckpoint(
       resumeContextText,
       assistantRoleTemplate: settings.instructions?.assistantRoleTemplate,
       isDefaultAssistant: settings.defaultAssistantId === bot.id,
+      focusMode: bot.focusMode === true,
       model: modelConfig,
       tools: settings.tools,
       security: settings.security,

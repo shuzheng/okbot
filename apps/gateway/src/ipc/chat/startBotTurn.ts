@@ -76,6 +76,7 @@ import {
   emitAssistantMessageBubble,
   emitAssistantStatusPlaceholder,
   emitImmediateAssistantStatusPlaceholder,
+  compressingAssistantStatusText,
   persistTurnUsageTrace,
   shouldClearAssistantStatusOnTurnEnd,
   persistAssistantContent,
@@ -271,8 +272,12 @@ export async function startBotTurn(
           coveredThroughId: existingSummary?.coveredThroughId,
           newUserText: text,
           signal: controller.signal,
+          ownerId: bot.id,
         });
         const compressForce = mergeCompressForce(topicForce, modelForce);
+        const statusHost = { ownerId: bot.id, runId: turnRunId, emit: emitTurn };
+        const hostStatusEnabled = setStatusEnabled && !isQuiet;
+        let showedCompressingStatus = false;
         guards.trace.beginSystem('compress');
         let sessionSummary: string;
         let summaryState: Awaited<ReturnType<typeof ensureSessionCompressed>>['summaryState'];
@@ -289,6 +294,13 @@ export async function startBotTurn(
             signal: controller.signal,
             force: compressForce,
             enforceBudget: true,
+            // Compression (newTopic / forced / ratio) runs synchronously before the model.
+            // Surface it on the same placeholder as set_status so the user sees why it waits.
+            onCompressStart: () => {
+              if (!hostStatusEnabled || controller.signal.aborted) return;
+              showedCompressingStatus = true;
+              emitAssistantStatusPlaceholder(live, compressingAssistantStatusText(uiLanguage), statusHost);
+            },
             onHistoryFolded: async ({ deltaMessages }) => {
               await extractMemoriesFromFoldedHistory({
                 storage: ctx.storage,
@@ -317,6 +329,16 @@ export async function startBotTurn(
             error: compressErr instanceof Error ? compressErr.message : String(compressErr),
           });
           throw compressErr;
+        }
+        // Compression finished: put the generic "working" placeholder back so
+        // "compressing" never lingers while the model runs. On failure / abort the
+        // turn-end finally clears the placeholder instead.
+        if (showedCompressingStatus && hostStatusEnabled && !controller.signal.aborted) {
+          emitImmediateAssistantStatusPlaceholder(live, statusHost, {
+            setStatusEnabled,
+            quiet: isQuiet,
+            language: uiLanguage,
+          });
         }
 
         // Model session view = yet-uncompressed tail after coveredThroughId (full jsonl unchanged).
@@ -431,6 +453,7 @@ export async function startBotTurn(
           ...(resumeContextText ? { resumeContextText } : {}),
           assistantRoleTemplate: settings.instructions?.assistantRoleTemplate,
           isDefaultAssistant: settings.defaultAssistantId === bot.id,
+          focusMode: bot.focusMode === true,
           model: modelConfig,
           tools: settings.tools,
           security: settings.security,

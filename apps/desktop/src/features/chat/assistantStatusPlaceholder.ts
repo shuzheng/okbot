@@ -8,6 +8,12 @@ export type AssistantStatusPlaceholder = {
   messageId: string;
   status: string;
   runId?: string;
+  /**
+   * Desktop-local time (ms) when the currently displayed step started.
+   * Kept while repeated `assistant_status` events carry the same step text;
+   * reset when the step text changes. Not sent by the gateway.
+   */
+  startedAt?: number;
 };
 
 export type AssistantStatusEventInput = {
@@ -44,6 +50,7 @@ function eventIsFromStaleRun(event: AssistantStatusEventInput): boolean {
 export function reduceAssistantStatusPlaceholders(
   prev: Record<string, AssistantStatusPlaceholder>,
   event: AssistantStatusEventInput,
+  now: number = Date.now(),
 ): Record<string, AssistantStatusPlaceholder> {
   const ownerId = event.botId;
   const current = prev[ownerId];
@@ -76,16 +83,25 @@ export function reduceAssistantStatusPlaceholders(
     // Never inherit an older runId: a new status without runId must not be
     // cleared later by the aborted run's done / empty-status event.
     const runId = (event.runId || '').trim() || (event.latestRunId || '').trim() || undefined;
+    // Elapsed-time hint: one displayed step = one status text. Repeating the
+    // same text (e.g. host re-emitting "正在处理") keeps the original start;
+    // a different text is a new step and restarts the clock.
+    const startedAt =
+      current && current.status === text && typeof current.startedAt === 'number'
+        ? current.startedAt
+        : now;
     const next: AssistantStatusPlaceholder = {
       messageId,
       status: text,
       ...(runId ? { runId } : {}),
+      startedAt,
     };
     if (
       current &&
       current.messageId === next.messageId &&
       current.status === next.status &&
-      current.runId === next.runId
+      current.runId === next.runId &&
+      current.startedAt === next.startedAt
     ) {
       return prev;
     }
@@ -107,10 +123,44 @@ export function reduceAssistantStatusPlaceholders(
 /** Host-emitted generic placeholder copy (gateway may send either locale). */
 const HOST_IMMEDIATE_ASSISTANT_STATUS = new Set(['正在处理', 'Working on it']);
 
-/** Map the host immediate placeholder to the current UI language. */
+/** Host-emitted "compressing context" placeholder copy (gateway may send either locale). */
+const HOST_COMPRESSING_ASSISTANT_STATUS = new Set(['正在压缩上下文', 'Compressing context']);
+
+/** Map host-emitted placeholder copy to the current UI language. */
 export function displayAssistantStatus(lang: UiLang, status: string): string {
   const text = (status || '').trim();
   if (HOST_IMMEDIATE_ASSISTANT_STATUS.has(text)) return t(lang, 'statusWorking');
+  if (HOST_COMPRESSING_ASSISTANT_STATUS.has(text)) return t(lang, 'statusCompressing');
   return text;
 }
 
+const STATUS_ELAPSED_MINUTE_MS = 60_000;
+
+/**
+ * Whole minutes the current step has been showing, or null while under 1 minute
+ * (the hint is hidden until the step has run for at least 1 minute).
+ * 60s → 1, 119s → 1, 120s → 2.
+ */
+export function statusElapsedWholeMinutes(
+  startedAt: number | undefined,
+  now: number,
+): number | null {
+  if (typeof startedAt !== 'number' || !Number.isFinite(startedAt)) return null;
+  const elapsed = now - startedAt;
+  if (!(elapsed >= STATUS_ELAPSED_MINUTE_MS)) return null;
+  return Math.floor(elapsed / STATUS_ELAPSED_MINUTE_MS);
+}
+
+/** Delay until the elapsed-minute hint next changes (next whole-minute boundary). */
+export function msUntilNextStatusElapsedChange(startedAt: number, now: number): number {
+  const elapsed = Math.max(0, now - startedAt);
+  const nextBoundary = (Math.floor(elapsed / STATUS_ELAPSED_MINUTE_MS) + 1) * STATUS_ELAPSED_MINUTE_MS;
+  // Small slack so a timer firing a hair early does not re-read the old minute.
+  return Math.max(1, nextBoundary - elapsed) + 50;
+}
+
+/** Appended hint, e.g. " · 1 分钟" / " · 2 min"; empty string while hidden. */
+export function formatStatusElapsedSuffix(lang: UiLang, minutes: number | null): string {
+  if (minutes == null || minutes < 1) return '';
+  return ` · ${t(lang, 'statusElapsedMinutes', { n: String(minutes) })}`;
+}

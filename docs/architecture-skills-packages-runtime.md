@@ -43,9 +43,9 @@ storage
 
 ## 助手包
 
-- 包身份与头像：`bot.json`（`name` / `description` / `avatarKind` / `emoji` / `color` / 可选 `botAvatarType`）
-- 导出：`exportAssistantPackage` → 目录或 `.okbot` zip；`stripSecrets` 去掉 apiKey/token 等
-- 导入：新建助手 + 写入 SOUL.md / skills；`onboardingComplete=true`
+- 包身份与头像：`bot.json`（`name` / `description` / `avatarKind` / `emoji` / `color` / 可选 `botAvatarType` / 可选 `focusMode`）
+- 导出：`exportAssistantPackage` → 目录或 `.okbot` zip；`stripSecrets` 去掉 apiKey/token 等；带上当前 `focusMode`
+- 导入：新建助手 + 写入 SOUL.md / skills；`onboardingComplete=true`；`focusMode` 取包内值，缺字段按开启补齐
 - UI：修改助手抽屉右上角 **导出助手**（`.okbot` zip，剥离密钥）；侧栏 **+** 菜单在 **新建小队** 之后为 **导入助手**。导入成功后立刻 `listBots` 刷新侧栏会话列表。
 
 ## RuntimeEvent

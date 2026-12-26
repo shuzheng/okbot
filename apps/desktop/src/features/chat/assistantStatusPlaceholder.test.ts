@@ -4,15 +4,21 @@
 import assert from 'node:assert/strict';
 import {
   displayAssistantStatus,
+  formatStatusElapsedSuffix,
+  msUntilNextStatusElapsedChange,
   reduceAssistantStatusPlaceholders,
+  statusElapsedWholeMinutes,
   type AssistantStatusPlaceholder,
 } from './assistantStatusPlaceholder';
+
+/** Fixed desktop clock so `startedAt` is deterministic in assertions. */
+let clock = 1_000_000;
 
 function apply(
   prev: Record<string, AssistantStatusPlaceholder>,
   event: Parameters<typeof reduceAssistantStatusPlaceholders>[1],
 ) {
-  return reduceAssistantStatusPlaceholders(prev, event);
+  return reduceAssistantStatusPlaceholders(prev, event, clock);
 }
 
 let state: Record<string, AssistantStatusPlaceholder> = {};
@@ -29,6 +35,7 @@ assert.deepEqual(state['bot-1'], {
   messageId: 'msg-a',
   status: '正在对比两家餐厅',
   runId: 'run-1',
+  startedAt: 1_000_000,
 });
 
 // update same placeholder (do not stack)
@@ -256,6 +263,65 @@ assert.equal(state['bot-1']?.status, '正在核对新路径');
   assert.equal(displayAssistantStatus('en', 'Working on it'), 'Working on it');
   assert.equal(displayAssistantStatus('zh', 'Working on it'), '正在处理');
   assert.equal(displayAssistantStatus('en', '正在查看记忆'), '正在查看记忆');
+  assert.equal(displayAssistantStatus('en', '正在压缩上下文'), 'Compressing context');
+  assert.equal(displayAssistantStatus('zh', 'Compressing context'), '正在压缩上下文');
+  assert.equal(displayAssistantStatus('zh', '正在压缩上下文'), '正在压缩上下文');
+}
+
+// elapsed hint: same step text keeps startedAt (even if messageId / runId change)
+{
+  clock = 5_000;
+  let s1 = apply({}, { type: 'assistant_status', botId: 'b', messageId: 'm1', status: '正在处理', runId: 'r1' });
+  assert.equal(s1['b']?.startedAt, 5_000);
+  clock = 40_000;
+  s1 = apply(s1, { type: 'assistant_status', botId: 'b', messageId: 'm1', status: '分析技能观测结构', runId: 'r1' });
+  assert.equal(s1['b']?.startedAt, 40_000, 'new step text restarts the clock');
+  clock = 90_000;
+  s1 = apply(s1, { type: 'assistant_status', botId: 'b', messageId: 'm2', status: '分析技能观测结构', runId: 'r2' });
+  assert.equal(s1['b']?.startedAt, 40_000, 'same step text keeps the original start');
+    // switching to another step and back to an earlier text → fresh start
+  clock = 120_000;
+  s1 = apply(s1, { type: 'assistant_status', botId: 'b', messageId: 'm2', status: '正在压缩上下文', runId: 'r2' });
+  assert.equal(s1['b']?.startedAt, 120_000);
+  clock = 150_000;
+  s1 = apply(s1, { type: 'assistant_status', botId: 'b', messageId: 'm2', status: '分析技能观测结构', runId: 'r2' });
+  assert.equal(s1['b']?.startedAt, 150_000, 'returning to a previous step text is a new step');
+// cleared then shown again with the same text → fresh start
+  s1 = apply(s1, { type: 'assistant_status', botId: 'b', messageId: 'm2', status: '', runId: 'r2' });
+  assert.equal(s1['b'], undefined);
+  clock = 200_000;
+  s1 = apply(s1, { type: 'assistant_status', botId: 'b', messageId: 'm3', status: '分析技能观测结构', runId: 'r3' });
+  assert.equal(s1['b']?.startedAt, 200_000);
+}
+
+// elapsed minutes: hidden under 1 minute, whole minutes from 1 minute on
+{
+  const start = 10_000;
+  const MIN = 60_000;
+  assert.equal(statusElapsedWholeMinutes(start, start), null);
+  assert.equal(statusElapsedWholeMinutes(start, start + MIN - 1), null);
+  assert.equal(statusElapsedWholeMinutes(start, start + MIN), 1);
+  assert.equal(statusElapsedWholeMinutes(start, start + 2 * MIN - 1), 1);
+  assert.equal(statusElapsedWholeMinutes(start, start + 2 * MIN), 2);
+  assert.equal(statusElapsedWholeMinutes(start, start + 15 * MIN + 5_000), 15);
+  assert.equal(statusElapsedWholeMinutes(undefined, start + 5 * MIN), null);
+  assert.equal(statusElapsedWholeMinutes(start + 5_000, start), null, 'clock skew → hidden');
+
+  // next wake-up lands just after the next whole-minute boundary
+  assert.equal(msUntilNextStatusElapsedChange(start, start), MIN + 50);
+  assert.equal(msUntilNextStatusElapsedChange(start, start + 30_000), 30_000 + 50);
+  assert.equal(msUntilNextStatusElapsedChange(start, start + MIN), MIN + 50);
+  assert.equal(msUntilNextStatusElapsedChange(start, start + MIN + 10_000), 50_000 + 50);
+}
+
+// suffix copy: zh " · N 分钟", en " · N min"; empty while hidden
+{
+  assert.equal(formatStatusElapsedSuffix('zh', null), '');
+  assert.equal(formatStatusElapsedSuffix('en', null), '');
+  assert.equal(formatStatusElapsedSuffix('zh', 1), ' · 1 分钟');
+  assert.equal(formatStatusElapsedSuffix('zh', 3), ' · 3 分钟');
+  assert.equal(formatStatusElapsedSuffix('en', 1), ' · 1 min');
+  assert.equal(formatStatusElapsedSuffix('en', 3), ' · 3 min');
 }
 
 console.log('assistantStatusPlaceholder.test.ts: ok');

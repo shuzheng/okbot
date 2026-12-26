@@ -72,6 +72,7 @@ export class AssistantPackageStore {
       },
       soulMd,
       skills,
+      focusMode: config.focusMode === true,
     });
     const clean = stripSecrets(pkg);
     const target = path.resolve(targetPath.trim());
@@ -131,6 +132,8 @@ export class AssistantPackageStore {
       }
       const cfg = this.deps.readBotConfig(bot.id);
       cfg.onboardingComplete = true;
+      // Package field wins: older packages (missing) install with 专注模式 on.
+      cfg.focusMode = clean.manifest.focusMode !== false;
       cfg.updatedAt = new Date().toISOString();
       this.deps.writeBotConfig(cfg);
       return this.deps.listBots().find((b) => b.id === bot.id) ?? bot;

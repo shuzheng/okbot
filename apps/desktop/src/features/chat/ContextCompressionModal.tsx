@@ -100,11 +100,13 @@ export function ContextCompressionModal({ ownerId, lang, onClose }: { ownerId: s
       }}>
       <button type="button" className="modal-close" onClick={onClose} aria-label={t(lang, 'close')}><CloseIcon /></button>
       <h2 className="about-name">{t(lang, 'contextCompressionTitle')}</h2>
+      <div className="context-compression-scroll">
       <p className="about-meta">{t(lang, 'contextCompressionHint')}</p>
       <div aria-live="polite" aria-busy={loading}>
         <ContextUsageBody history={history} loading={loading} error={error} lang={lang} />
       </div>
       <div className="turn-trace-actions"><button className="btn ghost" type="button" disabled={loading} onClick={() => setRevision((n) => n + 1)}>{t(lang, 'contextCompressionRefresh')}</button></div>
+      </div>
     </div>
   </div>;
 }

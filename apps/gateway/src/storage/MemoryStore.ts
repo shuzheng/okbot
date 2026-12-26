@@ -38,6 +38,7 @@ function serializeEntry(e: MemoryEntry): Record<string, unknown> {
     ...(life.pinned ? { pinned: true } : {}),
     ...(life.lastHitAt ? { lastHitAt: life.lastHitAt } : {}),
     ...(life.createdAt ? { createdAt: life.createdAt } : {}),
+    ...(life.superseded ? { superseded: true } : {}),
   };
 }
 
@@ -55,6 +56,7 @@ function parseEntry(row: Partial<MemoryEntry>): MemoryEntry | null {
     ...(life.pinned ? { pinned: true } : {}),
     ...(life.lastHitAt ? { lastHitAt: life.lastHitAt } : {}),
     ...(life.createdAt ? { createdAt: life.createdAt } : {}),
+    ...(life.superseded ? { superseded: true } : {}),
   };
 }
 
@@ -125,6 +127,7 @@ export class MemoryStore {
           pinned: life.pinned,
           createdAt: life.createdAt,
           lastHitAt: life.lastHitAt,
+          superseded: life.superseded,
         };
       }),
       now,
@@ -139,6 +142,7 @@ export class MemoryStore {
       ...(r.pinned ? { pinned: true } : {}),
       ...(r.lastHitAt ? { lastHitAt: r.lastHitAt } : {}),
       ...(r.createdAt ? { createdAt: r.createdAt } : {}),
+      ...(r.superseded && !r.pinned ? { superseded: true } : {}),
     }));
     if (purged > 0 || changed) {
       this.writeMemoryFile(file, next);
@@ -197,6 +201,10 @@ export class MemoryStore {
           ? life.createdAt
           : prevLife?.createdAt ?? new Date().toISOString(),
     };
+    // Conflict-demotion hold survives rewrites that do not mention it
+    // (hit bumps, UI edits); superseded:false clears it explicitly.
+    let superseded =
+      entry.superseded !== undefined ? entry.superseded === true : prev?.superseded === true;
     // Explicit unpin: pinned:false on entry clears pin.
     if (entry.pinned === false) {
       delete next.pinned;
@@ -204,6 +212,9 @@ export class MemoryStore {
       next.pinned = true;
       if (next.tier === 'candidate') next.tier = 'durable';
     }
+    if (next.pinned || next.tier === 'durable') superseded = false;
+    if (superseded) next.superseded = true;
+    else delete next.superseded;
     if (!next.memory) {
       if (idx >= 0) {
         list.splice(idx, 1);
@@ -249,6 +260,8 @@ export class MemoryStore {
       ...row,
       pinned: pinned ? true : false,
       tier: pinned ? 'durable' : row.tier,
+      // Explicit pin restores a conflict-demoted memory.
+      ...(pinned ? { superseded: false } : {}),
     };
     this.upsertMemory(scope, next);
     return this.readMemoryFile(
@@ -260,10 +273,40 @@ export class MemoryStore {
     const list = scope === 'global' ? this.listGlobalMemories() : this.listBotMemories(botId);
     const row = list.find((e) => e.id === memoryId);
     if (!row) return null;
-    this.upsertMemory(scope, { ...row, tier: 'durable' });
+    // Explicit promote restores a conflict-demoted memory.
+    this.upsertMemory(scope, { ...row, tier: 'durable', superseded: false });
     return (scope === 'global' ? this.listGlobalMemories() : this.listBotMemories(botId)).find(
       (e) => e.id === memoryId,
     ) || null;
+  }
+
+  /**
+   * Demote one memory to candidate because a newer statement contradicted it
+   * (or it was merged into another row). Never deletes: the row stays on disk
+   * as a superseded candidate, excluded from default injection but still
+   * listable. Pinned memories are never demoted automatically.
+   * Returns the updated row, or null when missing / pinned / already held.
+   */
+  demoteMemoryToCandidate(
+    scope: 'global' | 'bot',
+    botId: string,
+    memoryId: string,
+  ): MemoryEntry | null {
+    if (scope === 'bot') {
+      this.deps.assertKnownBotId(botId);
+      this.deps.ensureBotLayout(botId);
+    }
+    const file = scope === 'global' ? this.globalMemoryPath() : this.botMemoryPath(botId);
+    const list = this.readMemoryFile(file);
+    const idx = list.findIndex((e) => e.id === memoryId);
+    if (idx < 0) return null;
+    const row = list[idx]!;
+    if (row.pinned) return null;
+    if (row.tier === 'candidate' && row.superseded) return null;
+    const next: MemoryEntry = { ...row, tier: 'candidate', superseded: true };
+    list[idx] = next;
+    this.writeMemoryFile(file, list);
+    return next;
   }
 
   /**
@@ -329,6 +372,7 @@ export class MemoryStore {
           ...(life.pinned ? { pinned: true as const } : {}),
           ...(life.lastHitAt ? { lastHitAt: life.lastHitAt } : {}),
           createdAt: life.createdAt || nowIso,
+          ...(life.superseded && !life.pinned ? { superseded: true as const } : {}),
         };
       }),
     );

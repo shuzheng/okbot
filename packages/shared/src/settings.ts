@@ -1426,6 +1426,12 @@ export interface BotConfig {
    * Default []; each switch starts off until the user enables it.
    */
   enabledGlobalSkills: string[];
+  /**
+   * 专注模式 (Focus Mode): inject the fixed output-style block every turn.
+   * New assistants default true; missing / non-boolean on disk reads as false
+   * so existing configs keep their current behavior.
+   */
+  focusMode: boolean;
 }
 
 /** One memory row stored as JSONL inside memory.md */
@@ -1449,6 +1455,13 @@ export interface MemoryEntry {
   lastHitAt?: string | null;
   /** ISO create time (decay anchor). Missing → unknown age (no auto-demote). */
   createdAt?: string | null;
+  /**
+   * Set when a newer statement contradicted this memory (or it was merged into
+   * another row) and it was demoted to candidate. The row is kept on disk, but
+   * hits / soft hits never auto-promote it back to durable. Explicit promote or
+   * pin, or a model upsert that makes it durable again, clears the flag.
+   */
+  superseded?: boolean;
 }
 
 export type BotSkillSource = 'user' | 'model';
@@ -1597,6 +1610,7 @@ export const DEFAULT_SOUL_MD = `# 个性与边界
 # 语气与表达
 
 - 简洁清楚；不确定时先说明假设再行动
+- 输出风格由「专注模式」开关决定（设置 → 助手资料 → 高级）；规则由系统注入，这里不重复
 
 # 约束
 

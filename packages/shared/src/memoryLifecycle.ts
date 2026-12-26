@@ -41,6 +41,8 @@ export type MemoryLifecycleFields = {
   lastHitAt: string | null;
   createdAt: string | null;
   pinned: boolean;
+  /** Conflict / duplicate demotion hold: never auto-promote while true. */
+  superseded: boolean;
 };
 
 /** Missing tier on disk → durable (backward compatible). */
@@ -75,6 +77,7 @@ export function normalizeLifecycleFields(
     lastHitAt?: unknown;
     createdAt?: unknown;
     pinned?: unknown;
+    superseded?: unknown;
   }>,
 ): MemoryLifecycleFields {
   return {
@@ -83,6 +86,7 @@ export function normalizeLifecycleFields(
     lastHitAt: normalizeMemoryIso(row.lastHitAt),
     createdAt: normalizeMemoryIso(row.createdAt),
     pinned: row.pinned === true,
+    superseded: row.superseded === true && row.pinned !== true,
   };
 }
 
@@ -104,9 +108,13 @@ export function shouldPromoteToDurable(input: {
   tier: MemoryTier;
   hits: number;
   pinned: boolean;
+  superseded?: boolean;
 }): boolean {
   if (input.tier === 'durable') return false;
   if (input.pinned) return true;
+  // Demoted because a newer statement contradicted it: stays candidate until
+  // an explicit promote/pin or a model upsert restores it.
+  if (input.superseded) return false;
   return input.hits >= MEMORY_PROMOTE_MIN_HITS;
 }
 
@@ -143,6 +151,7 @@ export type LifecycleRow = {
   pinned: boolean;
   createdAt: string | null;
   lastHitAt: string | null;
+  superseded?: boolean;
 };
 
 /**

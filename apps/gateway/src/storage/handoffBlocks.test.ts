@@ -93,8 +93,11 @@ try {
     assert.equal(after.blocks?.length, 7);
     assert.deepEqual(after.archivedBlocks?.map((b) => b.id), ['b2', 'b3', 'b4', 'b5', 'b6']);
     assert.equal(after.retrievalCounts?.b2, 0);
-    assert.deepEqual(after.blocks?.slice(1, 6), f.blocks.filter((b) => ['b0','b1','b7','b8','b9'].includes(b.id)));
-    const merged = after.blocks![0];
+    // Merged block is appended after the blocks that were already there, so that prefix stays stable.
+    // A later incremental block may follow the merged block.
+    assert.deepEqual(after.blocks?.slice(0, 5), f.blocks.filter((b) => ['b0','b1','b7','b8','b9'].includes(b.id)));
+    const merged = after.blocks!.find((b) => b.lineage.includes('b2'))!;
+    assert.equal(after.blocks!.indexOf(merged), 5);
     assert.deepEqual(merged.lineage, ['b2','b3','b4','b5','b6']);
     assert.equal(merged.sourceRanges.length, 5);
     assert.equal(after.retrievalCounts?.[merged.id], 0);
@@ -120,7 +123,7 @@ try {
     seeded.blocks![0].lineage = ['ancestor'];
     f.storage.writeSessionSummary(f.bot.id, seeded);
     const result = await ensureSessionCompressed({ ...f.input, prior: f.prior.slice(0, 10), compress });
-    assert.ok(result.summaryState?.blocks?.[0].lineage.includes('ancestor'));
+    assert.ok(result.summaryState?.blocks?.some((b) => b.lineage.includes('ancestor')));
     assert.equal(result.summaryState?.blocks?.length, 6);
     assert.equal(result.summaryState?.coveredThroughId, 'm9');
     const second = await ensureSessionCompressed({ ...f.input, prior: f.prior.slice(0, 10), compress });

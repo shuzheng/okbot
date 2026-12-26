@@ -1,4 +1,8 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import {
+  cancelNonEntranceAnimations,
+  isSessionListEnterAnimation,
+} from './sessionListEntrance';
 
 /**
  * FLIP every list node whose Y changed (session rows + sticky group headers).
@@ -18,11 +22,14 @@ export function useSessionListFlip(listRef: RefObject<HTMLDivElement | null>, or
       if (!id) return;
       // Skip rows inside a collapsed group fold (still in DOM for CSS height anim).
       if (node.closest('.session-group-fold:not(.is-open)')) return;
-      node.getAnimations().forEach((a) => a.cancel());
+      cancelNonEntranceAnimations(node);
       const top = node.getBoundingClientRect().top;
       nextTops.set(id, top);
       const prev = prevTops.current.get(id);
-      if (prev != null) {
+      // While the first-load snowfall runs on this node, don't stack a FLIP tween
+      // (e.g. pins appearing above push rows down) — record positions only.
+      const entranceRunning = node.getAnimations().some(isSessionListEnterAnimation);
+      if (prev != null && !entranceRunning) {
         const dy = prev - top;
         if (Math.abs(dy) > 0.5) {
           node.animate(

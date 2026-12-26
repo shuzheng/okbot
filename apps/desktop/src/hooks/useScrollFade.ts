@@ -1,14 +1,15 @@
 import { useEffect, type RefObject } from 'react';
 import { updateScrollFade } from '../utils/scrollFade';
-import { isWindowResizing, subscribeWindowResizeGate } from '../utils/windowResizeGate';
+import { isLayoutBusy, subscribeLayoutBusyGate } from '../utils/windowResizeGate';
 
 export function useScrollFade(ref: RefObject<HTMLElement | null>, deps: unknown[] = []) {
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const sync = () => {
-      // Mask-image toggles are expensive during live window resize; defer to settle.
-      if (isWindowResizing()) return;
+      // Mask-image toggles are expensive during live window resize / sidebar
+      // width ease / drawer slide; defer to settle.
+      if (isLayoutBusy()) return;
       updateScrollFade(el);
     };
     sync();
@@ -26,29 +27,28 @@ export function useScrollFade(ref: RefObject<HTMLElement | null>, deps: unknown[
       ro?.disconnect();
       mo?.disconnect();
     };
-    // While the window edge is dragged, drop observers entirely so Chromium
-    // resize does not pay for N JS callbacks that only early-return.
-    let watching = !isWindowResizing();
+    // While layout is busy, drop observers entirely so Chromium reflow does
+    // not pay for N JS callbacks that only early-return.
+    let watching = !isLayoutBusy();
     if (watching) observe();
-    const unsubResize = subscribeWindowResizeGate(() => {
-      if (!watching) {
-        watching = true;
-        observe();
-      }
-      sync();
+    const unsub = subscribeLayoutBusyGate({
+      onBusy: () => {
+        if (!watching) return;
+        watching = false;
+        disconnect();
+      },
+      onSettle: () => {
+        if (!watching) {
+          watching = true;
+          observe();
+        }
+        sync();
+      },
     });
-    const onWinResize = () => {
-      if (!isWindowResizing()) return;
-      if (!watching) return;
-      watching = false;
-      disconnect();
-    };
-    window.addEventListener('resize', onWinResize);
     return () => {
       el.removeEventListener('scroll', sync);
-      window.removeEventListener('resize', onWinResize);
       disconnect();
-      unsubResize();
+      unsub();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);

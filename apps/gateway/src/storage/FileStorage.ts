@@ -700,6 +700,11 @@ export class FileStorage {
     return this.memoryStore.promoteMemory(scope, botId, memoryId);
   }
 
+  /** Demote a contradicted / duplicate memory to superseded candidate (never deletes). */
+  demoteMemoryToCandidate(scope: 'global' | 'bot', botId: string, memoryId: string) {
+    return this.memoryStore.demoteMemoryToCandidate(scope, botId, memoryId);
+  }
+
   /** Replace all rows in a memory file (Phase 2 consolidation rewrite). */
   replaceMemories(scope: 'global' | 'bot', botId: string, entries: import('@okbot/shared').MemoryEntry[]): void {
     this.memoryStore.replaceAllMemories(scope, botId, entries);
@@ -786,6 +791,7 @@ export class FileStorage {
         | 'botAvatarType'
         | 'useGlobalSkills'
         | 'enabledGlobalSkills'
+        | 'focusMode'
       >
     >,
   ): Bot {

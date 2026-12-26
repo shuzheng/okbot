@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { sessionIdHeaderOptions } from './createAgentsOpenAIProvider.js';
 import type { ChatMessage, ResolvedModelConfig } from '@okbot/shared';
 import { CONTEXT_SUMMARY_MAX_CHARS, clampSessionSummary, stripThinkContent } from '@okbot/shared';
 import {
@@ -326,6 +327,8 @@ export async function compressSessionHistory(input: {
   summaryMaxChars?: number;
   /** Optional session rows so tool calls/results become short digests in the summary. */
   sessionRows?: Array<{ id: string; item: Record<string, unknown> }>;
+  /** Stable x-session-id for this owner's session (e.g. buildModelSessionId(ownerId)); blank -> no header. */
+  sessionId?: string;
 }): Promise<SessionHistoryCompressResult> {
   assertModel(input.model);
   const maxChars =
@@ -347,6 +350,7 @@ export async function compressSessionHistory(input: {
     const client = new OpenAI({
       apiKey: input.model.apiKey,
       baseURL: input.model.baseURL.replace(/\/$/, ''),
+      ...sessionIdHeaderOptions(input.sessionId),
     });
     const system = buildCompressHandoffSystemPrompt(maxChars);
     const modeInstruction = input.handoffMode === 'incremental'

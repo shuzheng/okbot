@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { sessionIdHeaderOptions } from './createAgentsOpenAIProvider.js';
 import type { ChatMessage, ResolvedModelConfig } from '@okbot/shared';
 import { stripThinkContent } from '@okbot/shared';
 import { assertModel } from './model.js';
@@ -18,6 +19,8 @@ export async function detectTopicChange(input: {
   recentMessages: ChatMessage[];
   newUserText: string;
   signal?: AbortSignal;
+  /** Stable x-session-id for this owner's session (e.g. buildModelSessionId(ownerId)); blank -> no header. */
+  sessionId?: string;
 }): Promise<boolean> {
   const text = (input.newUserText || '').trim();
   if (!text) return false;
@@ -52,6 +55,7 @@ export async function detectTopicChange(input: {
   const client = new OpenAI({
     apiKey: input.model.apiKey,
     baseURL: input.model.baseURL.replace(/\/$/, ''),
+    ...sessionIdHeaderOptions(input.sessionId),
   });
 
   const system = buildTopicChangeSystemPrompt();

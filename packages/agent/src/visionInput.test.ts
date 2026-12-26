@@ -81,9 +81,33 @@ const withVision = buildAgentInstructions(
   undefined,
   undefined,
   true,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  true, // includeEphemeralInInstructions
 );
-assert(withVision.includes(VISION_TURN_INSTRUCTION), 'vision turn instruction injected');
+assert(withVision.includes(VISION_TURN_INSTRUCTION), 'vision turn instruction inlined when requested');
 assert(withVision.includes('无图像处理能力'), 'AGENTS claim still present for context');
+
+const stableVision = buildAgentInstructions(
+  '测试',
+  '',
+  [],
+  DEFAULT_TOOL_PREFERENCES,
+  '能力边界：无图像处理能力；只支持文本。',
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  true,
+);
+assert(!stableVision.includes('本回合视觉输入'), 'session-stable path keeps vision out of system prompt');
 
 const noVision = buildAgentInstructions(
   '测试',

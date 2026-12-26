@@ -12,7 +12,7 @@ import {
   type MemoryEntry,
   type ResolvedModelConfig,
 } from '@okbot/shared';
-import { refreshSoulMd, refreshBotSkills, refreshMemories, refreshOwnerDescription, type OwnerDescriptionRefreshResult } from '@okbot/agent';
+import { buildModelSessionId, refreshSoulMd, refreshBotSkills, refreshMemories, refreshOwnerDescription, type OwnerDescriptionRefreshResult } from '@okbot/agent';
 import { withOwnerMaintenanceLock } from './ownerRuns';
 import type { FileStorage } from '../storage/FileStorage';
 import {
@@ -61,12 +61,12 @@ export function upsertBotMemoriesFromEntries(
     const id = replaceId || createId('mem');
     let hits: number | undefined;
     let createdAt: string | undefined;
+    let prev: MemoryEntry | undefined;
     if (replaceId) {
-      const prev =
-        (e.scope === 'global'
-          ? storage.listGlobalMemories()
-          : storage.listBotMemories(botId)
-        ).find((row) => row.id === replaceId);
+      prev = (e.scope === 'global'
+        ? storage.listGlobalMemories()
+        : storage.listBotMemories(botId)
+      ).find((row) => row.id === replaceId);
       if (prev) {
         hits = prev.hits;
         createdAt = prev.createdAt || undefined;
@@ -74,6 +74,15 @@ export function upsertBotMemoriesFromEntries(
         if (e.tier == null && prev.tier !== 'candidate') tier = 'durable';
       }
     }
+    // Model explicitly rewrote an existing durable row as candidate: treat it as a
+    // demotion hold so hits cannot auto-promote it straight back.
+    const demotedByRewrite =
+      Boolean(replaceId) &&
+      e.tier === 'candidate' &&
+      !pinned &&
+      tier === 'candidate' &&
+      prev != null &&
+      prev.tier !== 'candidate';
     storage.upsertMemory(e.scope, {
       id,
       bot_id: botId,
@@ -83,8 +92,35 @@ export function upsertBotMemoriesFromEntries(
       ...(pinned ? { pinned: true } : {}),
       ...(hits != null ? { hits } : { hits: 0 }),
       ...(createdAt ? { createdAt } : { createdAt: new Date().toISOString() }),
+      ...(demotedByRewrite ? { superseded: true } : {}),
+      ...(replaceId && (tier === 'durable' || pinned) ? { superseded: false } : {}),
     } satisfies MemoryEntry);
   }
+}
+
+/**
+ * Apply model-requested demotions: old memory contradicted by a newer statement,
+ * or a duplicate merged into another row. Demote = candidate + superseded hold.
+ * Never deletes. Pinned rows and unknown ids are skipped.
+ */
+export function applyMemoryDemotions(
+  storage: FileStorage,
+  botId: string,
+  demotions: Array<{ scope: 'global' | 'bot'; id: string }> | undefined,
+): number {
+  if (!demotions?.length) return 0;
+  let applied = 0;
+  for (const d of demotions) {
+    const id = (d.id || '').trim();
+    if (!id) continue;
+    const scope: 'global' | 'bot' = d.scope === 'global' ? 'global' : 'bot';
+    try {
+      if (storage.demoteMemoryToCandidate(scope, botId, id)) applied += 1;
+    } catch {
+      /* unknown bot / bad id: skip */
+    }
+  }
+  return applied;
 }
 
 export async function extractMemoriesFromFoldedHistory(input: {
@@ -103,6 +139,7 @@ export async function extractMemoriesFromFoldedHistory(input: {
   // analysis window `memoryEveryTurns` (default 2) — that would drop most of
   // a large fold. refreshMemories clamps via normalizeMemoryRecentLimit (1–500).
   const memResult = await refreshMemories({
+    sessionId: buildModelSessionId(input.botId),
     model: input.model,
     botId: input.botId,
     botName: input.botName,
@@ -115,6 +152,7 @@ export async function extractMemoriesFromFoldedHistory(input: {
   });
   if (memResult.action === 'upsert') {
     upsertBotMemoriesFromEntries(input.storage, input.botId, memResult.entries);
+    applyMemoryDemotions(input.storage, input.botId, memResult.demote);
   }
   consolidateMemoriesForBot(input.storage, input.botId);
 }
@@ -152,6 +190,7 @@ export async function runThrottledPostTurnMaintenance(input: {
 
   if (runSoul) {
     const nextMd = await refreshSoulMd({
+      sessionId: buildModelSessionId(input.botId),
       model: input.model,
       botName: input.botName,
       // Re-read: onboarding may have saved a fresh SOUL.md during this turn.
@@ -168,6 +207,7 @@ export async function runThrottledPostTurnMaintenance(input: {
   if (runSoul) {
     const bot = input.storage.listBots().find((b) => b.id === input.botId);
     const descResult = await refreshOwnerDescription({
+      sessionId: buildModelSessionId(input.botId),
       model: input.model,
       ownerKind: 'bot',
       ownerName: input.botName,
@@ -183,6 +223,7 @@ export async function runThrottledPostTurnMaintenance(input: {
 
   if (plan.runSkills) {
     const skillResult = await refreshBotSkills({
+      sessionId: buildModelSessionId(input.botId),
       model: input.model,
       botName: input.botName,
       existingSkills: input.storage.listSkills(input.botId),
@@ -198,6 +239,7 @@ export async function runThrottledPostTurnMaintenance(input: {
 
   if (plan.runMemory) {
     const memResult = await refreshMemories({
+      sessionId: buildModelSessionId(input.botId),
       model: input.model,
       botId: input.botId,
       botName: input.botName,
@@ -212,6 +254,7 @@ export async function runThrottledPostTurnMaintenance(input: {
       upsertBotMemoriesFromEntries(input.storage, input.botId, memResult.entries, {
         preferDurable: userAskedToRemember(input.userText),
       });
+      applyMemoryDemotions(input.storage, input.botId, memResult.demote);
     }
     consolidateMemoriesForBot(input.storage, input.botId);
   }
@@ -247,6 +290,7 @@ export async function runThrottledPostTurnSquadDescriptionRefresh(input: {
     limit: agentsLimit,
   }).messages;
   const descResult = await refreshOwnerDescription({
+    sessionId: buildModelSessionId(input.squadId),
     model: input.model,
     ownerKind: 'squad',
     ownerName: input.squadName,
@@ -309,6 +353,7 @@ export async function refreshOwnerDescriptionAfterRename(input: {
       let descResult: OwnerDescriptionRefreshResult;
       try {
         descResult = await refreshOwnerDescription({
+          sessionId: buildModelSessionId(ownerId),
           model,
           ownerKind: 'bot',
           ownerName: bot.name,
@@ -344,6 +389,7 @@ export async function refreshOwnerDescriptionAfterRename(input: {
     let descResult: OwnerDescriptionRefreshResult;
     try {
       descResult = await refreshOwnerDescription({
+        sessionId: buildModelSessionId(ownerId),
         model,
         ownerKind: 'squad',
         ownerName: squad.name,

@@ -16,6 +16,7 @@ import {
   buildCompressHandoffUserPrompt,
 } from './compressHandoffPrompt.js';
 import {
+  FOCUS_MODE_INSTRUCTION,
   MESH_USER_FACING_REPLY_RULE,
   MID_RUN_USER_INPUT_INSTRUCTION,
   REPLY_STYLE_INSTRUCTION,
@@ -179,6 +180,16 @@ export function listHardcodedSystemPrompts(): HardcodedSystemPromptEntry[] {
       hintEn: 'Injected when set_status is enabled (set a placeholder before work or the next visible bubble; set again after the opening bubble before the first work step).',
       source: 'instructions.ts',
       body: SET_STATUS_INSTRUCTION,
+    },
+    {
+      id: 'focusModeInstruction',
+      category: 'agent',
+      titleZh: '专注模式',
+      titleEn: 'Focus mode',
+      hintZh: '助手开启专注模式时，每轮在回复写法之后注入。',
+      hintEn: 'Injected after the reply-style block while the assistant has focus mode on.',
+      source: 'instructions.ts',
+      body: FOCUS_MODE_INSTRUCTION,
     },
     {
       id: 'taskProgressInstruction',

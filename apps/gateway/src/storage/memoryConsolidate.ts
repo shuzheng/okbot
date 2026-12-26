@@ -21,6 +21,7 @@ export function consolidateMemoryFile(entries: MemoryEntry[]): {
       pinned: life.pinned,
       createdAt: life.createdAt,
       lastHitAt: life.lastHitAt,
+      superseded: life.superseded,
     };
   });
   const { rows, changed } = applyMemoryLifecyclePass(mapped);
@@ -36,6 +37,7 @@ export function consolidateMemoryFile(entries: MemoryEntry[]): {
       ...(r.pinned ? { pinned: true as const } : {}),
       ...(r.lastHitAt ? { lastHitAt: r.lastHitAt } : {}),
       ...(r.createdAt ? { createdAt: r.createdAt } : {}),
+      ...(r.superseded && !r.pinned ? { superseded: true as const } : {}),
     })),
   };
 }

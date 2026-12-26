@@ -1,4 +1,5 @@
-import { Agent, OpenAIProvider, RunState, Runner, tool, type Tool } from '@openai/agents';
+import { Agent, RunState, Runner, tool, type Tool } from '@openai/agents';
+import { buildModelSessionId, createAgentsOpenAIProvider } from './createAgentsOpenAIProvider.js';
 import { z } from 'zod';
 import {
   DEFAULT_RUNNER_MAX_TURNS,
@@ -210,10 +211,12 @@ export function buildAskAssistantTool(input: BuildAskAssistantToolInput): Tool |
           ...agentGuardrailsFromSecurity(security),
         });
 
-        const provider = new OpenAIProvider({
+        const provider = createAgentsOpenAIProvider({
           apiKey: input.model.apiKey,
-          baseURL: input.model.baseURL.replace(/\/$/, ''),
+          baseURL: input.model.baseURL,
           useResponses: input.model.apiFormat === 'responses',
+          // Mesh callee run: keyed by root owner + this peer, separate from the caller.
+          sessionId: buildModelSessionId(input.ownerId, peer.id),
         });
         const runner = new Runner({
           modelProvider: provider,
@@ -446,10 +449,12 @@ export async function resumeMeshCalleeAfterHitl(
     ...agentGuardrailsFromSecurity(security),
   });
 
-  const provider = new OpenAIProvider({
+  const provider = createAgentsOpenAIProvider({
     apiKey: input.model.apiKey,
-    baseURL: input.model.baseURL.replace(/\/$/, ''),
+    baseURL: input.model.baseURL,
     useResponses: input.model.apiFormat === 'responses',
+    // Cold HITL resume of a mesh callee: same key as its live ask_assistant run.
+    sessionId: buildModelSessionId(input.ownerId, peer.id),
   });
   const runner = new Runner({
     modelProvider: provider,

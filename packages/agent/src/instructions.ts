@@ -2,9 +2,26 @@ import type { ChatMessage, ToolPreferences } from '@okbot/shared';
 import { resolveAssistantRoleLine, stripThinkContent, TOOL_IDS } from '@okbot/shared';
 import { normalizeMarkdownHeadings } from './promptContext.js';
 import { TOOL_BLURBS } from './tools.js';
-import { VISION_TURN_INSTRUCTION } from './visionTurnPrompt.js';
 import {
   REPLY_STYLE_INSTRUCTION,
+  FOCUS_MODE_INSTRUCTION,
+  MESH_USER_FACING_REPLY_RULE,
+  USER_FACING_PRODUCT_LANGUAGE_RULE,
+  SEND_MESSAGE_INSTRUCTION,
+  SET_STATUS_INSTRUCTION,
+  TASK_PROGRESS_INSTRUCTION,
+  NOTE_INSTRUCTION,
+  MID_RUN_USER_INPUT_INSTRUCTION,
+  formatSessionSummarySection,
+} from './instructionPrompts.js';
+import {
+  buildEphemeralTurnContextText,
+  type EphemeralTurnContextInput,
+} from './ephemeralTurnContext.js';
+
+export {
+  REPLY_STYLE_INSTRUCTION,
+  FOCUS_MODE_INSTRUCTION,
   MESH_USER_FACING_REPLY_RULE,
   USER_FACING_PRODUCT_LANGUAGE_RULE,
   SEND_MESSAGE_INSTRUCTION,
@@ -17,17 +34,10 @@ import {
 } from './instructionPrompts.js';
 
 export {
-  REPLY_STYLE_INSTRUCTION,
-  MESH_USER_FACING_REPLY_RULE,
-  USER_FACING_PRODUCT_LANGUAGE_RULE,
-  SEND_MESSAGE_INSTRUCTION,
-  SET_STATUS_INSTRUCTION,
-  TASK_PROGRESS_INSTRUCTION,
-  TASK_PROGRESS_UNFINISHED_SYNC,
-  NOTE_INSTRUCTION,
-  MID_RUN_USER_INPUT_INSTRUCTION,
-  formatSessionSummarySection,
-} from './instructionPrompts.js';
+  buildEphemeralTurnContextText,
+  setSessionEphemeralTail,
+  type EphemeralTurnContextInput,
+} from './ephemeralTurnContext.js';
 
 /**
  * Enabled local-tool ids (order follows TOOL_IDS).
@@ -109,7 +119,24 @@ export function formatPeerRosterSection(peers: MeshPeerRosterEntry[]): string {
   ].join('\n');
 }
 
+export type BuildAgentInstructionsEphemeral = EphemeralTurnContextInput & {
+  /**
+   * When true, append ephemeral blocks after history inside instructions
+   * (no-session / prompt-context preview paths).
+   * Default false: caller injects ephemeral via sessionInputCallback so the
+   * system-prompt prefix stays stable across turns.
+   */
+  includeEphemeralInInstructions?: boolean;
+};
 
+/**
+ * Stable system instructions (schematic parts 1–7) + optional history block (8)
+ * when Session does not own the transcript.
+ *
+ * Variable turn materials (onboarding / vision / memories / handoff / task
+ * progress / resume) belong in {@link buildEphemeralTurnContextText} and are
+ * only inlined when `includeEphemeralInInstructions` is true.
+ */
 export function buildAgentInstructions(
   botName: string,
   botDescription: string,
@@ -126,7 +153,7 @@ export function buildAgentInstructions(
   computerRouting?: string,
   /**
    * Unused for tool listing (prefs-only). Kept so call sites can keep passing
-   * `resolveImageCapability(...) != null` without breaking.
+   * `resolveImageCapability(...)` without breaking.
    */
   imageCapable?: boolean,
   /**
@@ -141,15 +168,24 @@ export function buildAgentInstructions(
    * Light system-prompt reminder to act as unified entry and prefer roster peers.
    */
   isDefaultAssistant?: boolean,
-  /** Formatted durable multi-task queue for the system prompt. */
+  /** Formatted durable multi-task queue (ephemeral trailing unless inlined). */
   taskProgressText?: string,
-  /** New-assistant onboarding guide (only while onboarding is incomplete). */
+  /** New-assistant onboarding guide (ephemeral trailing unless inlined). */
   onboardingGuide?: string,
   /**
-   * Host soft-steer / cold-restore resume block (tasks + resources inventory).
-   * Invisible system-side context — not a user bubble.
+   * Host soft-steer / cold-restore resume block (ephemeral trailing unless inlined).
    */
   resumeContextText?: string,
+  /**
+   * 专注模式 (Focus Mode): when true, inject FOCUS_MODE_INSTRUCTION right after
+   * the reply-style blocks. Omitted / false → byte-identical to the previous output.
+   */
+  focusMode?: boolean,
+  /**
+   * When true, append ephemeral blocks after history inside this string.
+   * Live Session runs leave this false and inject via sessionInputCallback.
+   */
+  includeEphemeralInInstructions?: boolean,
 ): string {
   void imageCapable;
   const enabled = listEnabledToolIds(prefs);
@@ -168,27 +204,23 @@ export function buildAgentInstructions(
   const skillsBlock = skillsText?.trim()
     ? `## 本助手 Skills（目录；须先加载再遵循）\n\n下方为技能目录（名称 / slug / 何时使用）。当用户请求与某技能的名称或描述匹配时，你必须先调用 read_skill（传入该技能的 slug）加载完整 SKILL.md 正文，再严格按该技能执行；存在匹配技能时不要凭空发明步骤。\n\n${skillsText.trim()}`
     : '';
-  const memoriesBlock = memoriesText?.trim()
-    ? `## 记忆（须遵守；过期项已过滤）\n\n${memoriesText.trim()}`
-    : '';
-  const summaryBlock = formatSessionSummarySection(sessionSummary);
   const roleLine = resolveAssistantRoleLine(assistantRoleTemplate, botName);
   const defaultAssistantLine = isDefaultAssistant
     ? '你是用户设定的「主助手」（统一入口）。当花名册中其他助手的描述明显更匹配当前任务时，优先向该伙伴求助；其余情况由你亲自完成。'
     : '';
 
-  // Stable blocks first (role / roster / AGENTS / tools / style) so provider
-  // prefix cache survives when memories / summary / skill catalog change.
-  return normalizeMarkdownHeadings(
-    [
+  // Prefix-cache layout (1:1):
+  // 1–7 stable system blocks (role → skills), then 8 history (session-owned or
+  // formatHistoryBlock). Parts 9–14 are ephemeral trailing — see
+  // buildEphemeralTurnContextText — injected after history for the model only.
+  const stable = [
       roleLine,
       defaultAssistantLine,
       profileBlock,
       agentsBlock,
-      onboardingGuide?.trim() || '',
-      hasVisionInput ? VISION_TURN_INSTRUCTION : '',
       REPLY_STYLE_INSTRUCTION,
       USER_FACING_PRODUCT_LANGUAGE_RULE,
+      focusMode === true ? FOCUS_MODE_INSTRUCTION : '',
       toolLine,
       computerRouting?.trim() || '',
       enabled.includes('edit_file') ||
@@ -215,28 +247,30 @@ export function buildAgentInstructions(
           ].join('\n')
         : '',
       peerRoster != null ? formatPeerRosterSection(peerRoster) : '',
-      memoriesBlock,
-      summaryBlock,
-      resumeContextText?.trim() ? resumeContextText.trim() : '',
-      taskProgressText?.trim()
-        ? taskProgressText.trim()
-        : '',
       enabled.includes('manage_task_progress') ? TASK_PROGRESS_INSTRUCTION : '',
       enabled.includes('manage_note') ? NOTE_INSTRUCTION : '',
-      taskProgressText?.trim() &&
-      enabled.includes('manage_task_progress') &&
-      (taskProgressText.includes('[待做]') || taskProgressText.includes('[进行中]') || taskProgressText.includes('[阻塞]'))
-        ? TASK_PROGRESS_UNFINISHED_SYNC
-        : '',
       enabled.includes('send_message') ? SEND_MESSAGE_INSTRUCTION : '',
       enabled.includes('set_status') ? SET_STATUS_INSTRUCTION : '',
       MID_RUN_USER_INPUT_INSTRUCTION,
       skillsBlock,
       formatHistoryBlock(history),
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-  );
+  ];
+
+  if (includeEphemeralInInstructions) {
+    stable.push(
+      buildEphemeralTurnContextText({
+        onboardingGuide,
+        hasVisionInput,
+        memoriesText,
+        sessionSummary,
+        taskProgressText,
+        resumeContextText,
+        taskProgressToolEnabled: enabled.includes('manage_task_progress'),
+      }),
+    );
+  }
+
+  return normalizeMarkdownHeadings(stable.filter(Boolean).join('\n\n'));
 }
 
 export function formatHistoryBlock(history: ChatMessage[]): string {

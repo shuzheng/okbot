@@ -74,9 +74,12 @@ function bulletLen(row: MemoryRecallRow): number {
 }
 
 /**
- * Injection ranking score: P + 100R + 3H + G + T.
- * P = 1_000_000 if pinned else 0; R is lexical relevance 0..1 (0 when query is empty);
- * H is hits; G is 1 if global else 0; T is almost-flat recency from lastHitAt||createdAt.
+ * Injection ranking score: P + 3H + G + T (prefix-cache stable).
+ * P = 1_000_000 if pinned else 0; H is hits; G is 1 if global else 0;
+ * T is almost-flat recency from lastHitAt||createdAt.
+ * Query relevance is intentionally NOT part of injection ranking — the selected
+ * set must not churn when the current user question differs. Soft-hit candidate
+ * promotion still uses {@link scoreMemoryRelevance} separately.
  * Does not filter by injectable/candidate — callers decide what to inject.
  */
 export function computeMemoryInjectionScore(input: {
@@ -86,14 +89,16 @@ export function computeMemoryInjectionScore(input: {
   lastHitAt?: string | null;
   createdAt?: string | null;
   scope: 'global' | 'bot';
+  /** Ignored for injection ranking (kept for call-site compat). */
   query?: string;
 }): number {
+  void input.memory;
+  void input.query;
   const pinned = input.pinned === true;
   const hits = typeof input.hits === 'number' && Number.isFinite(input.hits) ? input.hits : 0;
-  const rel = scoreMemoryRelevance(input.memory, input.query);
   const last = Date.parse(input.lastHitAt || input.createdAt || '') || 0;
   const recency = last > 0 ? Math.min(1, last / 1e13) : 0;
-  return (pinned ? 1_000_000 : 0) + rel * 100 + hits * 3 + (input.scope === 'global' ? 1 : 0) + recency;
+  return (pinned ? 1_000_000 : 0) + hits * 3 + (input.scope === 'global' ? 1 : 0) + recency;
 }
 
 function toScored(
@@ -139,9 +144,11 @@ export type MemoryRecallResult = {
 };
 
 /**
- * Select pin + relevant/high-weight durable subset for the system prompt.
- * Candidates (unpinned) are excluded from injection. Caps by entry count then
- * char budget (hard-drop lowest score first).
+ * Select pin + high-hit / recent durable subset for prompt injection.
+ * Ranking is stable across turns (pinned, hits, recency) — the current user
+ * question does not change which durables are injected. Candidates (unpinned)
+ * are excluded from injection. Caps by entry count then char budget
+ * (hard-drop lowest score first).
  * When `query` is set, also returns softHitIds: top keyword-matching unpinned
  * candidates (not injected) so citation-path hits can accumulate toward promote.
  */

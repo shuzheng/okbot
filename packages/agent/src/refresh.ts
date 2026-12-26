@@ -1,4 +1,5 @@
 import OpenAI from 'openai';
+import { sessionIdHeaderOptions } from './createAgentsOpenAIProvider.js';
 import {
   DEFAULT_SOUL_MD_RECENT_MESSAGE_LIMIT,
   DEFAULT_SOUL_MD_REFRESH_SYSTEM_PROMPT,
@@ -24,12 +25,14 @@ import { ensureOkbotSkillName, normalizeSkillSlug } from './skills/parse.js';
 import {
   buildSkillsRefreshSystemPrompt,
   buildMemoryRefreshSystemPrompt,
+  buildMemoryRecheckSystemPrompt,
   buildOwnerDescriptionSystemPrompt,
 } from './maintenancePrompts.js';
 
 export {
   buildSkillsRefreshSystemPrompt,
   buildMemoryRefreshSystemPrompt,
+  buildMemoryRecheckSystemPrompt,
   buildOwnerDescriptionSystemPrompt,
 } from './maintenancePrompts.js';
 
@@ -49,6 +52,8 @@ export async function refreshSoulMd(input: {
   /** Recent user/assistant window; missing / invalid → DEFAULT_SOUL_MD_RECENT_MESSAGE_LIMIT (5); clamp 1–100. */
   recentMessageLimit?: number;
   signal?: AbortSignal;
+  /** Stable x-session-id for this owner's session (e.g. buildModelSessionId(ownerId)); blank -> no header. */
+  sessionId?: string;
 }): Promise<string | null> {
   assertModel(input.model);
   if (input.signal?.aborted) return null;
@@ -72,6 +77,7 @@ export async function refreshSoulMd(input: {
   const client = new OpenAI({
     apiKey: input.model.apiKey,
     baseURL: input.model.baseURL.replace(/\/$/, ''),
+    ...sessionIdHeaderOptions(input.sessionId),
   });
 
   const system =
@@ -132,6 +138,8 @@ export async function refreshBotSkills(input: {
   /** Recent user/assistant window; missing / invalid → maintenance-aligned default; clamp 1–100. */
   recentMessageLimit?: number;
   signal?: AbortSignal;
+  /** Stable x-session-id for this owner's session (e.g. buildModelSessionId(ownerId)); blank -> no header. */
+  sessionId?: string;
 }): Promise<SkillRefreshResult> {
   assertModel(input.model);
   if (input.signal?.aborted) return { action: 'none' };
@@ -161,6 +169,7 @@ export async function refreshBotSkills(input: {
   const client = new OpenAI({
     apiKey: input.model.apiKey,
     baseURL: input.model.baseURL.replace(/\/$/, ''),
+    ...sessionIdHeaderOptions(input.sessionId),
   });
 
   const system = buildSkillsRefreshSystemPrompt(input.createUpdateInstruction);
@@ -235,20 +244,107 @@ export async function refreshBotSkills(input: {
   }
 }
 
+/** Existing memory to demote to superseded candidate (never a physical delete). */
+export type MemoryDemotion = { scope: 'global' | 'bot'; id: string };
+
+export type MemoryRefreshEntry = {
+  scope: 'global' | 'bot';
+  memory: string;
+  expires: string | null;
+  /** When set, overwrite this existing memory id (same scope). */
+  replaceId?: string;
+  tier?: 'candidate' | 'durable';
+  pinned?: boolean;
+};
+
 export type MemoryRefreshResult =
   | { action: 'none' }
   | {
       action: 'upsert';
-      entries: Array<{
-        scope: 'global' | 'bot';
-        memory: string;
-        expires: string | null;
-        /** When set, delete this existing memory id (same scope) before upsert. */
-        replaceId?: string;
-        tier?: 'candidate' | 'durable';
-        pinned?: boolean;
-      }>;
+      entries: MemoryRefreshEntry[];
+      /** Old memories contradicted by a newer statement (or duplicates merged away). */
+      demote?: MemoryDemotion[];
     };
+
+type ParsedMemoryMaintenance = {
+  action?: string;
+  entries?: Array<{
+    scope?: string;
+    memory?: string;
+    expires?: string | null;
+    replaceId?: string;
+    mergeInto?: string;
+    tier?: string;
+    pinned?: boolean;
+  }>;
+  demote?: Array<{ scope?: string; id?: string } | string>;
+};
+
+function parseDemotions(raw: ParsedMemoryMaintenance['demote']): MemoryDemotion[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MemoryDemotion[] = [];
+  const seen = new Set<string>();
+  for (const d of raw) {
+    let scope: 'global' | 'bot' = 'bot';
+    let id = '';
+    if (typeof d === 'string') {
+      id = d.trim();
+    } else if (d && typeof d === 'object') {
+      id = String(d.id || '').trim();
+      scope = d.scope === 'global' ? 'global' : 'bot';
+    }
+    // Accept "[global/mem_x]" / "global/mem_x" labels copied from the prompt listing.
+    const label = id.match(/^\[?(global|bot)\/([^\]]+)\]?$/);
+    if (label) {
+      scope = label[1] === 'global' ? 'global' : 'bot';
+      id = label[2]!.trim();
+    }
+    if (!id) continue;
+    const key = scope + '/' + id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ scope, id });
+  }
+  return out;
+}
+
+/** Parse the JSON maintenance reply shared by post-turn refresh and offline recheck. */
+export function parseMemoryMaintenanceReply(rawInput: string): MemoryRefreshResult {
+  let raw = stripThinkContent(rawInput || '').trim();
+  if (!raw) return { action: 'none' };
+  if (raw.startsWith('```')) {
+    raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  }
+  try {
+    const parsed = JSON.parse(raw) as ParsedMemoryMaintenance;
+    const demote = parseDemotions(parsed.demote);
+    const entries: MemoryRefreshEntry[] = [];
+    if (parsed.action === 'upsert' && Array.isArray(parsed.entries)) {
+      for (const e of parsed.entries) {
+        const memory = stripThinkContent(String(e.memory || '')).trim();
+        // Storage invariant only: never write empty rows. Quality is the model's job.
+        if (!memory) continue;
+        const scope = e.scope === 'global' ? 'global' : 'bot';
+        const expires = normalizeMemoryExpires(e.expires);
+        // Skip already-expired rows (lazy purge would drop them on next load anyway).
+        if (isMemoryExpired(expires)) continue;
+        const replaceRaw = String(e.replaceId || e.mergeInto || '').trim();
+        const replaceId = replaceRaw || undefined;
+        const tier = e.tier === 'durable' ? 'durable' : e.tier === 'candidate' ? 'candidate' : undefined;
+        const pinned = e.pinned === true ? true : undefined;
+        const row: MemoryRefreshEntry = { scope, memory, expires };
+        if (replaceId) row.replaceId = replaceId;
+        if (tier) row.tier = tier;
+        if (pinned) row.pinned = true;
+        entries.push(row);
+      }
+    }
+    if (!entries.length && !demote.length) return { action: 'none' };
+    return demote.length ? { action: 'upsert', entries, demote } : { action: 'upsert', entries };
+  } catch {
+    return { action: 'none' };
+  }
+}
 
 /**
  * Extract durable memories: auto-inferred facts + explicit "请记住".
@@ -267,6 +363,14 @@ export async function refreshMemories(input: {
   /** Recent user/assistant window; missing / invalid → maintenance-aligned default; clamp 1–500. */
   recentMessageLimit?: number;
   signal?: AbortSignal;
+  /** Stable x-session-id for this owner's session (e.g. buildModelSessionId(ownerId)); blank -> no header. */
+  sessionId?: string;
+  /**
+   * 'refresh' (default): post-turn extraction from the last few messages.
+   * 'recheck': low-frequency offline audit of stored memories against a longer
+   * stretch of earlier session.jsonl messages.
+   */
+  mode?: 'refresh' | 'recheck';
 }): Promise<MemoryRefreshResult> {
   assertModel(input.model);
   if (input.signal?.aborted) return { action: 'none' };
@@ -291,7 +395,8 @@ export async function refreshMemories(input: {
     const tier = e.tier === 'candidate' ? 'candidate' : 'durable';
     const hits = typeof e.hits === 'number' ? e.hits : 0;
     const pin = e.pinned ? ' pinned' : '';
-    return `[${scope}/${e.id} tier=${tier} hits=${hits}${pin}] ${e.memory}`;
+    const held = e.superseded && !e.pinned ? ' superseded' : '';
+    return `[${scope}/${e.id} tier=${tier} hits=${hits}${pin}${held}] ${e.memory}`;
   };
   const existing = [
     ...input.existingGlobal.map((e) => fmt('global', e)),
@@ -301,9 +406,13 @@ export async function refreshMemories(input: {
   const client = new OpenAI({
     apiKey: input.model.apiKey,
     baseURL: input.model.baseURL.replace(/\/$/, ''),
+    ...sessionIdHeaderOptions(input.sessionId),
   });
 
-  const system = buildMemoryRefreshSystemPrompt(input.scopeInstruction);
+  const recheck = input.mode === 'recheck';
+  const system = recheck
+    ? buildMemoryRecheckSystemPrompt(input.scopeInstruction)
+    : buildMemoryRefreshSystemPrompt(input.scopeInstruction);
 
   const user = [
     `当前助手 id：${input.botId}`,
@@ -312,7 +421,7 @@ export async function refreshMemories(input: {
     '已有记忆：',
     existing,
     '',
-    '最近对话：',
+    recheck ? '较早的聊天记录片段（按时间顺序）：' : '最近对话：',
     dialogue,
   ].join('\n');
 
@@ -330,58 +439,7 @@ export async function refreshMemories(input: {
 
   const memChoice = completion.choices[0];
   if (memChoice?.finish_reason === 'length') return { action: 'none' };
-  let raw = stripThinkContent(memChoice?.message?.content ?? '').trim();
-  if (!raw) return { action: 'none' };
-  if (raw.startsWith('```')) {
-    raw = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
-  }
-  try {
-    const parsed = JSON.parse(raw) as {
-      action?: string;
-      entries?: Array<{
-        scope?: string;
-        memory?: string;
-        expires?: string | null;
-        replaceId?: string;
-        mergeInto?: string;
-        tier?: string;
-        pinned?: boolean;
-      }>;
-    };
-    if (parsed.action !== 'upsert' || !Array.isArray(parsed.entries) || !parsed.entries.length) {
-      return { action: 'none' };
-    }
-    const entries: Array<{
-      scope: 'global' | 'bot';
-      memory: string;
-      expires: string | null;
-      replaceId?: string;
-      tier?: 'candidate' | 'durable';
-      pinned?: boolean;
-    }> = [];
-    for (const e of parsed.entries) {
-      const memory = stripThinkContent(String(e.memory || '')).trim();
-      // Storage invariant only: never write empty rows. Quality is the model's job.
-      if (!memory) continue;
-      const scope = e.scope === 'global' ? 'global' : 'bot';
-      const expires = normalizeMemoryExpires(e.expires);
-      // Skip already-expired rows (lazy purge would drop them on next load anyway).
-      if (isMemoryExpired(expires)) continue;
-      const replaceRaw = String(e.replaceId || e.mergeInto || '').trim();
-      const replaceId = replaceRaw || undefined;
-      const tier = e.tier === 'durable' ? 'durable' : e.tier === 'candidate' ? 'candidate' : undefined;
-      const pinned = e.pinned === true ? true : undefined;
-      const row: (typeof entries)[number] = { scope, memory, expires };
-      if (replaceId) row.replaceId = replaceId;
-      if (tier) row.tier = tier;
-      if (pinned) row.pinned = true;
-      entries.push(row);
-    }
-    if (!entries.length) return { action: 'none' };
-    return { action: 'upsert', entries };
-  } catch {
-    return { action: 'none' };
-  }
+  return parseMemoryMaintenanceReply(memChoice?.message?.content ?? '');
 }
 
 export type OwnerDescriptionRefreshResult =
@@ -431,6 +489,8 @@ export async function refreshOwnerDescription(input: {
   /** Recent user/assistant window; missing / invalid → DEFAULT_SOUL_MD_RECENT_MESSAGE_LIMIT (5); clamp 1–100. */
   recentMessageLimit?: number;
   signal?: AbortSignal;
+  /** Stable x-session-id for this owner's session (e.g. buildModelSessionId(ownerId)); blank -> no header. */
+  sessionId?: string;
 }): Promise<OwnerDescriptionRefreshResult> {
   assertModel(input.model);
   if (input.signal?.aborted) return { action: 'none' };
@@ -458,6 +518,7 @@ export async function refreshOwnerDescription(input: {
   const client = new OpenAI({
     apiKey: input.model.apiKey,
     baseURL: input.model.baseURL.replace(/\/$/, ''),
+    ...sessionIdHeaderOptions(input.sessionId),
   });
 
   const system = buildOwnerDescriptionSystemPrompt(kindLabel, { forceUpsert });

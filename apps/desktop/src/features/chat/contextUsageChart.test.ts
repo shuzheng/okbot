@@ -46,6 +46,14 @@ const loading = renderToStaticMarkup(createElement(ContextCompressionModal, { ow
 assert.match(loading, /Loading context records/);
 assert.match(loading, /role="dialog"/);
 assert.match(loading, /aria-busy="true"/);
+// Title + close button stay outside the scroll area; content (hint, chart, refresh) scrolls below them.
+{
+  const scrollStart = loading.indexOf('class="context-compression-scroll"');
+  assert.ok(scrollStart > 0, 'scroll area present');
+  assert.ok(loading.indexOf('modal-close') < scrollStart, 'close button outside scroll area');
+  assert.ok(loading.indexOf('class="about-name"') < scrollStart, 'title outside scroll area');
+  assert.ok(loading.indexOf('turn-trace-actions') > scrollStart, 'refresh inside scroll area');
+}
 const errorHtml = renderToStaticMarkup(createElement(ContextUsageBody, { history: { events: [], truncated: false }, loading: false, error: 'fetch <failed>', lang: 'en' }));
 assert.match(errorHtml, /role="alert"/);
 assert.match(errorHtml, /fetch &lt;failed&gt;/);

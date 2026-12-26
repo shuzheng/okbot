@@ -375,6 +375,21 @@ export const SETTINGS_SEARCH_ITEMS: SettingsSearchItem[] = [
     keywords: ['技能', 'skill', '判定', '更新', '生成', 'skills', 'refresh'],
   },
   {
+    id: 'focusModeInstruction',
+    tab: 'instructions',
+    labelKey: 'botFocusMode',
+    keywords: [
+      '专注模式',
+      'focus mode',
+      'focusMode',
+      '输出风格',
+      '下一步动作',
+      'style',
+      'output style',
+    ],
+    developerOnly: true,
+  },
+  {
     id: 'instructionsBuiltinHint',
     tab: 'instructions',
     labelKey: 'instructionsBuiltin',

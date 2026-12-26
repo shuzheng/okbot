@@ -166,6 +166,8 @@ export function buildPromptContext(
           { mentionGenerateImage: toolPrefs.generate_image?.enabled === true },
         ),
         imageCapable,
+        // Prompt-context preview: inline ephemeral trailing to match the model view.
+        includeEphemeralInInstructions: true,
       });
       const { items, found } = ctx.storage.getSessionItemsThroughMessage(
         squad.id,
@@ -227,6 +229,12 @@ export function buildPromptContext(
       meshPeers.map((p) => ({ id: p.id, name: p.name, description: p.description })),
       meshPeers.length > 0,
       settings.defaultAssistantId === bot.id,
+      undefined,
+      undefined,
+      undefined,
+      bot.focusMode === true,
+      // Prompt-context preview: show ephemeral trailing so the viewer matches the model.
+      true,
     );
     const { items, found } = ctx.storage.getSessionItemsThroughMessage(bot.id, payload.messageId, {
       afterMessageId: coveredThroughId,

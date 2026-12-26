@@ -58,6 +58,11 @@ export interface RunChatInput {
   isDefaultAssistant?: boolean;
   /** New-assistant onboarding guide (system prompt) while onboarding is incomplete. */
   onboardingGuide?: string;
+  /**
+   * 专注模式 (Focus Mode): host reads `bot.json.focusMode` and passes it here.
+   * Omitted (squad / mesh peers) → no focus block, output unchanged.
+   */
+  focusMode?: boolean;
   model: ResolvedModelConfig;
   /** Recent UI transcript; ignored for model history when `session` is provided. */
   history?: ChatMessage[];
@@ -229,6 +234,11 @@ export interface ResumeAgentChatAfterHitlInput {
   isDefaultAssistant?: boolean;
   /** New-assistant onboarding guide (system prompt) while onboarding is incomplete. */
   onboardingGuide?: string;
+  /**
+   * 专注模式: 续跑取当前开关值（不是中断那一轮的旧值）。
+   * 中途切换开关会影响续跑这一轮的系统提示词。
+   */
+  focusMode?: boolean;
   model: ResolvedModelConfig;
   tools?: ToolPreferences;
   security?: SecuritySettings;

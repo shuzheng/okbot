@@ -273,6 +273,7 @@ Full `BotConfig` dual-written with roster name/description:
   hasUnreadReply?: boolean;
   useGlobalSkills: boolean;
   enabledGlobalSkills: string[];  // global skill slugs
+  focusMode: boolean;             // 专注模式; missing / non-boolean on disk reads as false
 }
 ```
 

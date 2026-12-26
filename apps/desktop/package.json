@@ -1,6 +1,6 @@
 {
   "name": "@okbot/desktop",
-  "version": "0.15.2",
+  "version": "0.16.0",
   "private": true,
   "description": "OkBot desktop shell",
   "main": "./out/main/index.js",
@@ -48,9 +48,9 @@
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
     "@vitejs/plugin-react": "^5.0.2",
-    "electron": "^37.3.1",
+    "electron": "^43.9.1",
     "electron-builder": "^25.1.8",
-    "electron-vite": "^4.0.0",
+    "electron-vite": "^6.0.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.2",
     "vite": "^7.1.4"

@@ -50,6 +50,8 @@ export type BotFormValues = {
   soulMdTouched?: boolean;
   useGlobalSkills?: boolean;
   enabledGlobalSkills?: string[];
+  /** 专注模式 switch (Advanced section); persisted immediately. */
+  focusMode?: boolean;
 };
 
 export type ToolCard = {

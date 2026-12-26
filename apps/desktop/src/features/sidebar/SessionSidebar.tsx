@@ -21,9 +21,17 @@ import { t, type UiLang } from '../../i18n';
 import type { MenuState, RenameTarget, Selection, SessionItem } from '../../types';
 import { FlatAvatar, SquadAvatar, type SquadAvatarMember } from '../../components/ui/avatars';
 import { resolveSessionAvatarMotion } from '../../utils/sessionAvatarMotion';
+import { isLayoutBusy, subscribeLayoutBusyGate } from '../../utils/windowResizeGate';
 import { AboutIcon, AssistantGalleryIcon, ChevronDownIcon, DownloadUpdateIcon, ExtensionsNavIcon, ImportAssistantIcon, InstallUpdateIcon, PersonIcon, SearchIcon, SettingsIcon, SquadNavIcon, WebsiteIcon } from '../../components/ui/icons';
 import { QuickTip } from '../../components/ui/QuickTip';
 import { SessionPinStrip } from './SessionPinStrip';
+import {
+  SESSION_LIST_ENTER_CLASS,
+  buildSessionListEnterOrder,
+  sessionEnterStyle,
+  useSessionListEntrance,
+} from './sessionListEntrance';
+import { SESSION_LIST_BOT_AVATAR } from './sidebarConstants';
 import {
   capFooterPillExtras,
   fitFooterPills,
@@ -53,7 +61,7 @@ export type SessionSidebarProps = {
   inert?: boolean;
   lang: UiLang;
   narrow: boolean;
-  /** Pin avatar 56↔36 tracks width band immediately; may lead deferred `narrow`/railLayout. */
+  /** Pin avatar 56↔rail tracks width band immediately; may lead deferred `narrow`/railLayout. */
   avatarCompact?: boolean;
   createMenu: boolean;
   createMenuPos: { top: number; left: number } | null;
@@ -335,6 +343,8 @@ export const SessionSidebar = memo(function SessionSidebar({
     if (!row || typeof ResizeObserver === 'undefined') return;
 
     const measure = () => {
+      // Sidebar width ease reflows this row every frame — skip until settle.
+      if (isLayoutBusy()) return;
       const cs = getComputedStyle(row);
       const circle =
         parseFloat(cs.getPropertyValue('--footer-row-h')) ||
@@ -362,7 +372,11 @@ export const SessionSidebar = memo(function SessionSidebar({
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(row);
-    return () => ro.disconnect();
+    const unsubBusy = subscribeLayoutBusyGate({ onSettle: measure });
+    return () => {
+      ro.disconnect();
+      unsubBusy();
+    };
   }, [narrow, avatarCompact, updateControl]);
 
   useEffect(() => {
@@ -491,6 +505,35 @@ export const SessionSidebar = memo(function SessionSidebar({
     ownerGroupMembership,
     listSessions,
     lang,
+  ]);
+
+  const entrancePlaying = useSessionListEntrance(
+    sessions.length > 0,
+    pinnedSessions.length + listSessions.length + hiddenSessions.length,
+  );
+  const entranceOrder = useMemo(() => {
+    if (!entrancePlaying) return null;
+    const sid = (item: SessionItem) =>
+      item.kind === 'bot' ? `bot:${item.bot.id}` : `squad:${item.squad.id}`;
+    return buildSessionListEnterOrder({
+      pinnedIds: pinnedSessions.map(sid),
+      sections: ownerGroupSections.map((section) => ({
+        groupId: section.groupId,
+        showHeader: showOwnerGroupHeaders,
+        expanded: ownerGroupExpanded[section.groupId] !== false,
+        itemIds: section.items.map(sid),
+      })),
+      hiddenIds: hiddenSessions.map(sid),
+      hiddenExpanded,
+    });
+  }, [
+    entrancePlaying,
+    pinnedSessions,
+    ownerGroupSections,
+    showOwnerGroupHeaders,
+    hiddenSessions,
+    hiddenExpanded,
+    ownerGroupExpanded,
   ]);
 
   const renameInput = (
@@ -656,6 +699,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       <div
         className={`session-group-sticky${draggingGroupId === section.groupId ? ' is-dragging' : ''}`}
         data-flip-id={`group:${section.groupId}`}
+        style={sessionEnterStyle(entranceOrder, `group:${section.groupId}`)}
       >
         {tipped}
       </div>
@@ -696,6 +740,7 @@ export const SessionSidebar = memo(function SessionSidebar({
                       color={bot.color}
                       avatarKind={bot.avatarKind}
                       botAvatarType={bot.botAvatarType}
+                      size={SESSION_LIST_BOT_AVATAR}
                       {...resolveSessionAvatarMotion({
                         active,
                         busy: botIsWorking(bot.id),
@@ -734,6 +779,7 @@ export const SessionSidebar = memo(function SessionSidebar({
                 <div
                   key={`bot:${bot.id}`}
                   data-session-id={`bot:${bot.id}`}
+                  style={sessionEnterStyle(entranceOrder, `bot:${bot.id}`)}
                   className={`session-item-wrap${active ? ' active' : ''}${narrow ? ' dock-item' : ''}${renaming ? ' renaming' : ''}${draggingOwnerId === bot.id ? ' is-dragging' : ''}`}
                   role="button"
                   tabIndex={0}
@@ -856,6 +902,7 @@ export const SessionSidebar = memo(function SessionSidebar({
               <div
                 key={`squad:${g.id}`}
                 data-session-id={`squad:${g.id}`}
+                style={sessionEnterStyle(entranceOrder, `squad:${g.id}`)}
                 className={`session-item-wrap${active ? ' active' : ''}${narrow ? ' dock-item' : ''}${renaming ? ' renaming' : ''}${draggingOwnerId === g.id ? ' is-dragging' : ''}`}
                 role="button"
                 tabIndex={0}
@@ -1006,7 +1053,7 @@ export const SessionSidebar = memo(function SessionSidebar({
       )}
 
       <div
-        className="session-pane"
+        className={`session-pane${entrancePlaying ? ` ${SESSION_LIST_ENTER_CLASS}` : ''}`}
         onMouseMove={
           narrow
             ? (e) => {
@@ -1041,6 +1088,7 @@ export const SessionSidebar = memo(function SessionSidebar({
           onPlaceDockTip={onPlaceDockTip}
           onScheduleHideDockTip={onScheduleHideDockTip}
           shortcutHintByOwnerId={shortcutHintByOwnerId}
+          entranceOrder={entranceOrder}
         />
         <div
           className="session-list scroll-fade"
@@ -1127,7 +1175,11 @@ export const SessionSidebar = memo(function SessionSidebar({
                 btn
               );
               return (
-                <div className="session-group-sticky" data-flip-id="group:__hidden__">
+                <div
+                  className="session-group-sticky"
+                  data-flip-id="group:__hidden__"
+                  style={sessionEnterStyle(entranceOrder, 'group:__hidden__')}
+                >
                   {tipped}
                 </div>
               );

@@ -78,7 +78,11 @@ import { mergeSettingsPatch } from './utils/settingsPatch';
 import { updateScrollFade } from './utils/scrollFade';
 import { lastUserQueryText } from './utils/memoryListMeta';
 import { reconcileById } from './utils/reconcileRoster';
-import { isWindowResizing, subscribeWindowResizeGate } from './utils/windowResizeGate';
+import {
+  beginLayoutAnim,
+  isLayoutBusy,
+  subscribeLayoutBusyGate,
+} from './utils/windowResizeGate';
 import {
   blobToWhisperAudio,
   openMicStream as openMicStreamHelper,
@@ -1005,7 +1009,7 @@ export function App() {
     }
     el.style.setProperty('--sidebar-w', `${px}px`);
     // Pin avatar footprint tracks the width band immediately (not deferred
-    // railLayout). Otherwise 置顶 stays 56px until transitionend then jumps to 36.
+    // railLayout). Otherwise 置顶 stays 56px until transitionend then jumps to rail size.
     el.style.setProperty(
       '--pin-avatar',
       px <= SIDEBAR_NARROW_AT ? 'var(--rail-avatar)' : '56px',
@@ -1056,6 +1060,16 @@ export function App() {
     if (expanding) {
       applyRailLayout(false);
     }
+    // Park frost + ResizeObservers for the --sidebar-w ease (same idea as
+    // window-resize gate; keeps the width transition itself running).
+    const endAnim = beginLayoutAnim(SIDEBAR_WIDTH_MS + 80);
+    const onEnd = (ev: TransitionEvent) => {
+      if (ev.target !== el) return;
+      if (ev.propertyName && ev.propertyName !== '--sidebar-w') return;
+      el?.removeEventListener('transitionend', onEnd);
+      endAnim();
+    };
+    el?.addEventListener('transitionend', onEnd);
     sidebarWidthRef.current = clamped;
     writeSidebarWidthCss(clamped, !collapsing);
     setSidebarWidth(clamped);
@@ -1105,6 +1119,9 @@ export function App() {
         el.classList.add('is-sidebar-auto-animating');
         void el.offsetWidth;
       }
+      // Keep observers/frost parked through the width ease even after the
+      // window-resize settle (~120ms) fires mid-animation.
+      beginLayoutAnim(SIDEBAR_WIDTH_MS + 80);
       const collapsing = prev > SIDEBAR_NARROW_AT && clamped <= SIDEBAR_NARROW_AT;
       const expanding = prev <= SIDEBAR_NARROW_AT && clamped > SIDEBAR_NARROW_AT;
       if (expanding) {
@@ -1450,7 +1467,7 @@ export function App() {
       // During live window resize: skip RO/MO thrash (observers disconnected
       // below). Stick-to-bottom still gets a cheap per-frame scrollTop pin via
       // onWinResize so the transcript does not drift then snap on settle.
-      if (isWindowResizing()) return;
+      if (isLayoutBusy()) return;
       if (!stickToBottomRef.current) {
         // Content grew while user is reading history — refresh jump affordance.
         const distance = distanceFromBottom();
@@ -1462,7 +1479,7 @@ export function App() {
       if (pinRaf != null) return;
       pinRaf = requestAnimationFrame(() => {
         pinRaf = null;
-        if (!stickToBottomRef.current || isWindowResizing()) return;
+        if (!stickToBottomRef.current || isLayoutBusy()) return;
         pinningScrollRef.current = true;
         const apply = () => {
           el.scrollTop = el.scrollHeight;
@@ -1512,34 +1529,39 @@ export function App() {
       ro?.disconnect();
       mo?.disconnect();
     };
-    let pinWatching = !isWindowResizing();
+    let pinWatching = !isLayoutBusy();
     if (pinWatching) observePin();
 
-    const unsubResize = subscribeWindowResizeGate(() => {
-      if (resizePinRaf != null) {
-        cancelAnimationFrame(resizePinRaf);
-        resizePinRaf = null;
-      }
-      if (!pinWatching) {
-        pinWatching = true;
-        observePin();
-      }
-      pinIfSticky();
-      updateScrollFade(el);
+    const unsubBusy = subscribeLayoutBusyGate({
+      onBusy: () => {
+        // Drop RO/MO for window-resize / sidebar-width / drawer slides; keep a
+        // light stick-to-bottom pin so height changes do not leave a gap then
+        // snap when the gate settles.
+        if (pinWatching) {
+          pinWatching = false;
+          disconnectPin();
+        }
+      },
+      onSettle: () => {
+        if (resizePinRaf != null) {
+          cancelAnimationFrame(resizePinRaf);
+          resizePinRaf = null;
+        }
+        if (!pinWatching) {
+          pinWatching = true;
+          observePin();
+        }
+        pinIfSticky();
+        updateScrollFade(el);
+      },
     });
     const onWinResize = () => {
-      if (!isWindowResizing()) return;
-      // Drop RO/MO for the drag; keep a light stick-to-bottom pin so height
-      // changes do not leave a gap then snap when the gate settles.
-      if (pinWatching) {
-        pinWatching = false;
-        disconnectPin();
-      }
+      if (!isLayoutBusy()) return;
       if (!stickToBottomRef.current) return;
       if (resizePinRaf != null) return;
       resizePinRaf = requestAnimationFrame(() => {
         resizePinRaf = null;
-        if (!stickToBottomRef.current || !isWindowResizing()) return;
+        if (!stickToBottomRef.current || !isLayoutBusy()) return;
         pinningScrollRef.current = true;
         el.scrollTop = el.scrollHeight;
         pinningScrollRef.current = false;
@@ -1554,7 +1576,7 @@ export function App() {
       if (pinRaf != null) cancelAnimationFrame(pinRaf);
       if (resizePinRaf != null) cancelAnimationFrame(resizePinRaf);
       disconnectPin();
-      unsubResize();
+      unsubBusy();
     };
   }, [chatOwnerId, AT_BOTTOM_SLACK_PX, JUMP_BUTTON_PX]);
 
@@ -2059,6 +2081,7 @@ export function App() {
       if (expanding) {
         applyRailLayout(false);
       }
+      beginLayoutAnim(SIDEBAR_WIDTH_MS + 80);
       sidebarWidthRef.current = clamped;
       writeSidebarWidthCss(clamped, !collapsing);
       flushSync(() => {
@@ -2291,6 +2314,7 @@ export function App() {
       ...(values.enabledGlobalSkills !== undefined
         ? { enabledGlobalSkills: values.enabledGlobalSkills }
         : {}),
+      ...(values.focusMode !== undefined ? { focusMode: values.focusMode === true } : {}),
     });
     // If Advanced AGENTS was edited, write after updateBot so it wins over syncSoulMdProfile.
     if (values.soulMdTouched && typeof values.soulMd === 'string') {
@@ -4703,6 +4727,7 @@ async function handleSend(retry?: {
             modelId: profileBot.modelId || '',
             useGlobalSkills: profileBot.useGlobalSkills === true,
             enabledGlobalSkills: profileBot.enabledGlobalSkills ?? [],
+            focusMode: profileBot.focusMode === true,
           }}
           onCancel={() => setProfileBot(null)}
           onApply={(v) => void handleProfileApply(v)}

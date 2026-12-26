@@ -9,6 +9,8 @@ export {
   SPLITTER_CLICK_SLOP,
   MAIN_COLLAPSE_AT,
   SIDEBAR_WIDTH_MS,
+  RAIL_AVATAR,
+  RAIL_ROW_H,
 } from './sidebarConstants';
 export {
   loadSidebarWidth,

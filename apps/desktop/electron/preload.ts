@@ -42,6 +42,7 @@ const api = {
       botAvatarType?: string;
       useGlobalSkills?: boolean;
       enabledGlobalSkills?: string[];
+      focusMode?: boolean;
     },
   ) => ipcRenderer.invoke(IpcChannels.updateBot, id, patch),
   startBotOnboarding: (botId: string): Promise<{ started: boolean }> =>

@@ -1,5 +1,6 @@
 import { observeContextProvider } from './contextUsageModel.js';
-import { Agent, OpenAIProvider, RunState, Runner, tool, type Session, type SessionInputCallback, type Tool } from '@openai/agents';
+import { buildModelSessionId, createAgentsOpenAIProvider } from './createAgentsOpenAIProvider.js';
+import { Agent, RunState, Runner, tool, type Session, type SessionInputCallback, type Tool } from '@openai/agents';
 import { addTokenUsage, emptyTokenUsage, type TokenUsage } from '@okbot/shared';
 import { z } from 'zod';
 import type {
@@ -18,16 +19,14 @@ import {
 } from '@okbot/shared';
 import { normalizeMarkdownHeadings } from './promptContext.js';
 import {
+  buildEphemeralTurnContextText,
   formatHistoryBlock,
-  formatSessionSummarySection,
   listEnabledToolIds,
   REPLY_STYLE_INSTRUCTION,
   USER_FACING_PRODUCT_LANGUAGE_RULE,
   TASK_PROGRESS_INSTRUCTION,
-  TASK_PROGRESS_UNFINISHED_SYNC,
   MID_RUN_USER_INPUT_INSTRUCTION,
 } from './instructions.js';
-import { VISION_TURN_INSTRUCTION } from './visionInput.js';
 import {
   applyResumeDecision,
   buildRunOpts,
@@ -196,6 +195,7 @@ function buildMemberSquadInstructions(
   imageCapable?: boolean,
 ): string {
   const memberLine = `你是《${squadName}》小队的成员。请完成队长交给你的子任务，直接给出结果，不要扮演队长或调用其他队员。`;
+  // Prefix-stable order: role/SOUL/style/tools/skills first; memories last (most variable).
   return normalizeMarkdownHeadings(
     [
       `你是「${member.name || 'OkBot'}」，小队成员助手。`,
@@ -203,12 +203,6 @@ function buildMemberSquadInstructions(
       member.description?.trim() ? `对外简介：${member.description.trim()}` : '',
       member.soulMd?.trim()
         ? `以下是本助手的 SOUL.md（系统提示，须遵守）：\n\n${member.soulMd.trim()}`
-        : '',
-      member.memoriesText?.trim()
-        ? `## 记忆（须遵守；过期项已过滤）\n\n${member.memoriesText.trim()}`
-        : '',
-      member.skillsText?.trim()
-        ? `## Skills（目录；须先加载再遵循）\n\n下方为技能目录。匹配时须先调用 read_skill（传入 slug）加载完整正文再执行；有匹配技能时不要另起炉灶。\n\n${member.skillsText.trim()}`
         : '',
       REPLY_STYLE_INSTRUCTION,
       USER_FACING_PRODUCT_LANGUAGE_RULE,
@@ -221,6 +215,12 @@ function buildMemberSquadInstructions(
           ? `你当前可用的本机工具：${enabled.join('、')}。`
           : '当前没有启用任何本机工具，请直接回答。';
       })(),
+      member.skillsText?.trim()
+        ? `## Skills（目录；须先加载再遵循）\n\n下方为技能目录。匹配时须先调用 read_skill（传入 slug）加载完整正文再执行；有匹配技能时不要另起炉灶。\n\n${member.skillsText.trim()}`
+        : '',
+      member.memoriesText?.trim()
+        ? `## 记忆（须遵守；过期项已过滤）\n\n${member.memoriesText.trim()}`
+        : '',
     ]
       .filter(Boolean)
       .join('\n\n'),
@@ -243,6 +243,14 @@ export function buildCaptainSquadInstructions(input: {
   /** Must match buildTools generate_image gate for this provider. */
   imageCapable?: boolean;
   taskProgressText?: string;
+  /** Cold-resume member replies note; inlined only when ephemeral is inlined. */
+  resumeNote?: string;
+  /**
+   * When true, append handoff / vision / task progress after history inside
+   * instructions (no-session / prompt-context). Live Session runs leave this
+   * false and inject via sessionInputCallback.
+   */
+  includeEphemeralInInstructions?: boolean;
 }): string {
   const roster = input.members
     .map((m) => {
@@ -258,35 +266,37 @@ export function buildCaptainSquadInstructions(input: {
   const localTools = enabled.length
     ? `你自己也可用本机工具：${enabled.join('、')}。`
     : '';
-  return normalizeMarkdownHeadings(
-    [
+  // Prefix-stable captain layout: persona/roster/playbook/star rules/tools/style
+  // first; handoff / vision / task progress are ephemeral trailing.
+  const stable = [
       `你是《${input.squadName}》小队的内置虚拟队长（编排者），不是普通助手列表中的助手。`,
       input.squadDescription?.trim() ? `小队简介：${input.squadDescription.trim()}` : '',
       input.persona?.trim() ? `## 队长人设\n\n${input.persona.trim()}` : '',
       `## 小队花名册\n\n${roster || '（无）'}`,
       input.playbook?.trim() ? `## 协作指引\n\n${input.playbook.trim()}` : '',
-      formatSessionSummarySection(input.sessionSummary),
       '星型协作：队员只向你汇报；不要假设队员之间能对话。无依赖的子任务可在同一轮并行调用多名队员工具。',
       toolHint,
       localTools,
-      input.hasVisionInput ? VISION_TURN_INSTRUCTION : '',
       input.computerRouting?.trim() || '',
       REPLY_STYLE_INSTRUCTION,
       USER_FACING_PRODUCT_LANGUAGE_RULE,
-      input.taskProgressText?.trim() || '',
       enabled.includes('manage_task_progress') ? TASK_PROGRESS_INSTRUCTION : '',
-      input.taskProgressText?.trim() &&
-      enabled.includes('manage_task_progress') &&
-      (input.taskProgressText.includes('[待做]') || input.taskProgressText.includes('[进行中]') || input.taskProgressText.includes('[阻塞]'))
-        ? TASK_PROGRESS_UNFINISHED_SYNC
-        : '',
       MID_RUN_USER_INPUT_INSTRUCTION,
       '整合队员结果后，向用户给出最终答复。',
       formatHistoryBlock(input.history),
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-  );
+  ];
+  if (input.includeEphemeralInInstructions) {
+    stable.push(
+      buildEphemeralTurnContextText({
+        hasVisionInput: input.hasVisionInput,
+        sessionSummary: input.sessionSummary,
+        taskProgressText: input.taskProgressText,
+        extraTrailing: input.resumeNote,
+        taskProgressToolEnabled: enabled.includes('manage_task_progress'),
+      }),
+    );
+  }
+  return normalizeMarkdownHeadings(stable.filter(Boolean).join('\n\n'));
 }
 
 /** One member reply that finished during a cold resume, before the captain continues. */
@@ -390,10 +400,13 @@ function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) 
     providerName: input.model.providerName,
   };
   const imageCapable = resolveImageCapability(imageApi) != null;
-  const provider = new OpenAIProvider({
+  const provider = createAgentsOpenAIProvider({
     apiKey: input.model.apiKey,
-    baseURL: input.model.baseURL.replace(/\/$/, ''),
+    baseURL: input.model.baseURL,
     useResponses: input.model.apiFormat === 'responses',
+    // Captain: keyed by the squad owner id (same rule as a single-bot chat).
+    sessionId: buildModelSessionId(input.ownerId),
+    session: input.session,
   });
   const historyForInstructions = input.session ? [] : (input.history ?? []);
   const memberUsageState: MemberUsageState = { acc: emptyTokenUsage(), byBot: {} };
@@ -444,8 +457,16 @@ function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) 
       }),
       ...agentGuardrailsFromSecurity(security),
     });
+    // Members get their own provider/key ("okbot:<squadId>:<memberBotId>") so member
+    // contexts are not routed under the captain's session key.
+    const memberProvider = createAgentsOpenAIProvider({
+      apiKey: input.model.apiKey,
+      baseURL: input.model.baseURL,
+      useResponses: input.model.apiFormat === 'responses',
+      sessionId: buildModelSessionId(input.ownerId, member.botId),
+    });
     const runner = new Runner({
-      modelProvider: provider,
+      modelProvider: memberProvider,
       model: input.model.model,
       toolNotFoundBehavior: 'return_error_to_model',
     });
@@ -575,26 +596,24 @@ function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) 
 
   const captain = new Agent({
     name: input.squadName || '小队队长',
-    instructions: [
-      buildCaptainSquadInstructions({
-        squadName: input.squadName,
-        squadDescription: input.squadDescription,
-        persona: squadSettings.captainPersona,
-        playbook: squadSettings.playbook,
-        members: input.members,
-        askToolNames,
-        prefs: toolPrefs,
-        sessionSummary: input.sessionSummary,
-        history: historyForInstructions,
-        hasVisionInput: input.hasVisionInput === true,
-        computerRouting: shellFsRoutingSection(input.computerRoute, toolPrefs, { imageCapable }),
-        imageCapable,
-        taskProgressText: input.taskProgressText,
-      }),
-      input.resumeNote?.trim() || '',
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
+    instructions: buildCaptainSquadInstructions({
+      squadName: input.squadName,
+      squadDescription: input.squadDescription,
+      persona: squadSettings.captainPersona,
+      playbook: squadSettings.playbook,
+      members: input.members,
+      askToolNames,
+      prefs: toolPrefs,
+      sessionSummary: input.sessionSummary,
+      history: historyForInstructions,
+      hasVisionInput: input.hasVisionInput === true,
+      computerRouting: shellFsRoutingSection(input.computerRoute, toolPrefs, { imageCapable }),
+      imageCapable,
+      taskProgressText: input.taskProgressText,
+      resumeNote: input.resumeNote,
+      // Session path: ephemeral via buildRunOpts; no-session inlines trailing blocks.
+      includeEphemeralInInstructions: !input.session,
+    }),
     model: input.model.model,
     modelSettings: {
       // Provider may emit multiple ask_* in one turn; SDK then runs executes concurrently.
@@ -633,7 +652,10 @@ function createSquadRuntime(input: RunSquadChatInput & { resumeNote?: string }) 
     model: input.model.model,
     toolNotFoundBehavior: 'return_error_to_model',
   });
-  const runOpts = buildRunOpts(input);
+  const runOpts = buildRunOpts({
+    ...input,
+    ephemeralExtraTrailing: input.resumeNote,
+  });
   return {
     captain,
     runner,

@@ -6,6 +6,8 @@ import type { MenuState, RenameTarget, Selection, SessionItem } from '../../type
 import { FlatAvatar, SquadAvatar, type SquadAvatarMember } from '../../components/ui/avatars';
 import { resolveSessionAvatarMotion } from '../../utils/sessionAvatarMotion';
 import { usePinStripFlip } from './usePinStripFlip';
+import { sessionEnterStyle } from './sessionListEntrance';
+import { RAIL_AVATAR } from './sidebarConstants';
 
 type DockTipTarget =
   | { kind: 'bot'; bot: Bot }
@@ -39,6 +41,8 @@ export type SessionPinStripProps = {
   onScheduleHideDockTip: () => void;
   /** When set, show ⌘/Win+N badge on pin avatar top-right. */
   shortcutHintByOwnerId?: Record<string, string>;
+  /** First-load snowfall order (keys `pin:<id>`); null when not playing. */
+  entranceOrder?: Map<string, number> | null;
 };
 
 function squadMembers(squad: Squad, bots: Bot[]): SquadAvatarMember[] {
@@ -103,6 +107,7 @@ export function SessionPinStrip({
   onPlaceDockTip,
   onScheduleHideDockTip,
   shortcutHintByOwnerId,
+  entranceOrder = null,
 }: SessionPinStripProps) {
   const { stripRef, displayItems, stripStyle } = usePinStripFlip(pinnedSessions);
 
@@ -168,7 +173,7 @@ export function SessionPinStrip({
                 data-session-id={id}
                 data-pin-phase={phase}
                 className={`${itemClass}${active ? ' active' : ''}${renaming ? ' renaming' : ''}`}
-                style={leaveStyle}
+                style={sessionEnterStyle(entranceOrder, `pin:${id}`, leaveStyle)}
                 role="listitem"
                 tabIndex={leaving ? -1 : 0}
                 aria-hidden={leaving || undefined}
@@ -213,7 +218,7 @@ export function SessionPinStrip({
                           now: avatarMotionNow || Date.now(),
                         })}
                         style={avatarStyle}
-                        size={avatarCompact ? 36 : 56}
+                        size={avatarCompact ? RAIL_AVATAR : 56}
                         showDefaultMark={defaultAssistantId === bot.id}
                         defaultMarkTitle={t(lang, 'defaultAssistant')}
                       />
@@ -253,7 +258,7 @@ export function SessionPinStrip({
               data-session-id={id}
               data-pin-phase={phase}
               className={`${itemClass}${active ? ' active' : ''}${renaming ? ' renaming' : ''}`}
-              style={leaveStyle}
+              style={sessionEnterStyle(entranceOrder, `pin:${id}`, leaveStyle)}
               role="listitem"
               tabIndex={leaving ? -1 : 0}
               aria-hidden={leaving || undefined}
